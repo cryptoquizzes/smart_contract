@@ -1,0 +1,17 @@
+{
+	"folders": [
+		{
+			"path": "../../../../token_smart_contract"
+		},
+		{
+			"path": "../../.."
+		},
+		{
+			"path": "../../../../cryptoquizzes_backend"
+		},
+		{
+			"path": "../../../../cryptoquizzes_smart_contract"
+		}
+	],
+	"settings": {}
+}
