@@ -1,0 +1,16 @@
+{
+  "421614": {
+    "create2Factory": "0x1B948358DAb963efE01a9Aa0E57EF79b5b7F28A3",
+    "lastUpdated": "2025-11-10T23:03:04.725Z",
+    "network": "arbitrumSepolia",
+    "chainId": 421614,
+    "proxyAddress": "0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd",
+    "implementationAddress": "0x58fD9a6914610098Fa2fE2EC454e0d5bfea6793b",
+    "deployer": "0x3FF441B3542fd19aC0d9f5F919B2B2b18050e26a",
+    "adminRecipient": "0x3FF441B3542fd19aC0d9f5F919B2B2b18050e26a",
+    "adminFeeBps": 500,
+    "maxWinnersBps": 2000,
+    "salt": "CryptoQuizzes_v1.0.0_MainnetReady",
+    "timestamp": "2025-11-10T23:03:04.725Z"
+  }
+}

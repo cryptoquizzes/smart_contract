@@ -1,0 +1,685 @@
+{
+  "manifestVersion": "3.2",
+  "proxies": [
+    {
+      "address": "0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd",
+      "txHash": "0xcda1f2906763cd30aed3e3b66b893c31851ddfd549159232da108c7e35672edc",
+      "kind": "uups"
+    }
+  ],
+  "impls": {
+    "7cd2efe6173d17c89b5dd735ce69fbb1be38df17108c4e27c9f4e605c5e712de": {
+      "address": "0x58fD9a6914610098Fa2fE2EC454e0d5bfea6793b",
+      "txHash": "0x1ba71d1c74902f03ffcd5df3cf4587b74033f32bb68119f0bcf9a66c910a5650",
+      "layout": {
+        "solcVersion": "0.8.28",
+        "storage": [
+          {
+            "label": "quizCount",
+            "offset": 0,
+            "slot": "0",
+            "type": "t_uint256",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:77"
+          },
+          {
+            "label": "quizzes",
+            "offset": 0,
+            "slot": "1",
+            "type": "t_mapping(t_uint256,t_struct(Quiz)9327_storage)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:78"
+          },
+          {
+            "label": "commitments",
+            "offset": 0,
+            "slot": "2",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bytes32))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:81"
+          },
+          {
+            "label": "hasCommitted",
+            "offset": 0,
+            "slot": "3",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bool))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:82"
+          },
+          {
+            "label": "hasRevealed",
+            "offset": 0,
+            "slot": "4",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bool))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:83"
+          },
+          {
+            "label": "answerPlainHash",
+            "offset": 0,
+            "slot": "5",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bytes32))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:84"
+          },
+          {
+            "label": "isWinner",
+            "offset": 0,
+            "slot": "6",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bool))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:85"
+          },
+          {
+            "label": "correctAnswers",
+            "offset": 0,
+            "slot": "7",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint8))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:86"
+          },
+          {
+            "label": "_revealOrder",
+            "offset": 0,
+            "slot": "8",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint64))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:87"
+          },
+          {
+            "label": "_revealers",
+            "offset": 0,
+            "slot": "9",
+            "type": "t_mapping(t_uint256,t_array(t_address)dyn_storage)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:88"
+          },
+          {
+            "label": "hasClaimed",
+            "offset": 0,
+            "slot": "10",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bool))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:89"
+          },
+          {
+            "label": "refunded",
+            "offset": 0,
+            "slot": "11",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_bool))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:90"
+          },
+          {
+            "label": "paidAmount",
+            "offset": 0,
+            "slot": "12",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint256))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:91"
+          },
+          {
+            "label": "acceptedTokens",
+            "offset": 0,
+            "slot": "13",
+            "type": "t_mapping(t_address,t_bool)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:94"
+          },
+          {
+            "label": "minEntryByToken",
+            "offset": 0,
+            "slot": "14",
+            "type": "t_mapping(t_address,t_uint256)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:95"
+          },
+          {
+            "label": "tokenDecimals",
+            "offset": 0,
+            "slot": "15",
+            "type": "t_mapping(t_address,t_uint8)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:96"
+          },
+          {
+            "label": "adminRecipient",
+            "offset": 0,
+            "slot": "16",
+            "type": "t_address",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:98"
+          },
+          {
+            "label": "adminFeeBps",
+            "offset": 20,
+            "slot": "16",
+            "type": "t_uint96",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:99"
+          },
+          {
+            "label": "maxWinnersBps",
+            "offset": 0,
+            "slot": "17",
+            "type": "t_uint96",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:100"
+          },
+          {
+            "label": "referralBps",
+            "offset": 12,
+            "slot": "17",
+            "type": "t_uint96",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:101"
+          },
+          {
+            "label": "referrerShareBps",
+            "offset": 0,
+            "slot": "18",
+            "type": "t_uint96",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:102"
+          },
+          {
+            "label": "referrerOf",
+            "offset": 0,
+            "slot": "19",
+            "type": "t_mapping(t_address,t_address)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:104"
+          },
+          {
+            "label": "hasParticipated",
+            "offset": 0,
+            "slot": "20",
+            "type": "t_mapping(t_address,t_bool)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:105"
+          },
+          {
+            "label": "_referrerRewardByQuiz",
+            "offset": 0,
+            "slot": "21",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint256))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:106"
+          },
+          {
+            "label": "_referrerRewardFromReferee",
+            "offset": 0,
+            "slot": "22",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint256))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:107"
+          },
+          {
+            "label": "_refereeRewardByQuiz",
+            "offset": 0,
+            "slot": "23",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint256))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:108"
+          },
+          {
+            "label": "referralFundedByQuiz",
+            "offset": 0,
+            "slot": "24",
+            "type": "t_mapping(t_uint256,t_uint256)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:109"
+          },
+          {
+            "label": "paidTokenAmount",
+            "offset": 0,
+            "slot": "25",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint256))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:110"
+          },
+          {
+            "label": "paidWithToken",
+            "offset": 0,
+            "slot": "26",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_address))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:111"
+          },
+          {
+            "label": "_quizTokens",
+            "offset": 0,
+            "slot": "27",
+            "type": "t_mapping(t_uint256,t_array(t_address)dyn_storage)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:112"
+          },
+          {
+            "label": "_tokenBalance",
+            "offset": 0,
+            "slot": "28",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint256))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:113"
+          },
+          {
+            "label": "_winnerIndex",
+            "offset": 0,
+            "slot": "29",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint64))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:114"
+          },
+          {
+            "label": "_winnerClaimedUnits",
+            "offset": 0,
+            "slot": "30",
+            "type": "t_mapping(t_uint256,t_mapping(t_address,t_uint128))",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:115"
+          },
+          {
+            "label": "isQuizAdmin",
+            "offset": 0,
+            "slot": "31",
+            "type": "t_mapping(t_address,t_bool)",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:162"
+          },
+          {
+            "label": "__gap",
+            "offset": 0,
+            "slot": "32",
+            "type": "t_array(t_uint256)43_storage",
+            "contract": "CryptoQuizzes",
+            "src": "contracts/CryptoQuizzes.sol:1179"
+          }
+        ],
+        "types": {
+          "t_address": {
+            "label": "address",
+            "numberOfBytes": "20"
+          },
+          "t_bool": {
+            "label": "bool",
+            "numberOfBytes": "1"
+          },
+          "t_struct(InitializableStorage)73_storage": {
+            "label": "struct Initializable.InitializableStorage",
+            "members": [
+              {
+                "label": "_initialized",
+                "type": "t_uint64",
+                "offset": 0,
+                "slot": "0"
+              },
+              {
+                "label": "_initializing",
+                "type": "t_bool",
+                "offset": 8,
+                "slot": "0"
+              }
+            ],
+            "numberOfBytes": "32"
+          },
+          "t_struct(OwnableStorage)13_storage": {
+            "label": "struct OwnableUpgradeable.OwnableStorage",
+            "members": [
+              {
+                "label": "_owner",
+                "type": "t_address",
+                "offset": 0,
+                "slot": "0"
+              }
+            ],
+            "numberOfBytes": "32"
+          },
+          "t_struct(PausableStorage)224_storage": {
+            "label": "struct PausableUpgradeable.PausableStorage",
+            "members": [
+              {
+                "label": "_paused",
+                "type": "t_bool",
+                "offset": 0,
+                "slot": "0"
+              }
+            ],
+            "numberOfBytes": "32"
+          },
+          "t_struct(ReentrancyGuardStorage)288_storage": {
+            "label": "struct ReentrancyGuardUpgradeable.ReentrancyGuardStorage",
+            "members": [
+              {
+                "label": "_status",
+                "type": "t_uint256",
+                "offset": 0,
+                "slot": "0"
+              }
+            ],
+            "numberOfBytes": "32"
+          },
+          "t_uint256": {
+            "label": "uint256",
+            "numberOfBytes": "32"
+          },
+          "t_uint64": {
+            "label": "uint64",
+            "numberOfBytes": "8"
+          },
+          "t_array(t_address)dyn_storage": {
+            "label": "address[]",
+            "numberOfBytes": "32"
+          },
+          "t_array(t_bytes32)10_storage": {
+            "label": "bytes32[10]",
+            "numberOfBytes": "320"
+          },
+          "t_array(t_uint256)43_storage": {
+            "label": "uint256[43]",
+            "numberOfBytes": "1376"
+          },
+          "t_bytes32": {
+            "label": "bytes32",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_address)": {
+            "label": "mapping(address => address)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_bool)": {
+            "label": "mapping(address => bool)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_bytes32)": {
+            "label": "mapping(address => bytes32)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_uint128)": {
+            "label": "mapping(address => uint128)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_uint256)": {
+            "label": "mapping(address => uint256)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_uint64)": {
+            "label": "mapping(address => uint64)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_address,t_uint8)": {
+            "label": "mapping(address => uint8)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_array(t_address)dyn_storage)": {
+            "label": "mapping(uint256 => address[])",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_address))": {
+            "label": "mapping(uint256 => mapping(address => address))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_bool))": {
+            "label": "mapping(uint256 => mapping(address => bool))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_bytes32))": {
+            "label": "mapping(uint256 => mapping(address => bytes32))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_uint128))": {
+            "label": "mapping(uint256 => mapping(address => uint128))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_uint256))": {
+            "label": "mapping(uint256 => mapping(address => uint256))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_uint64))": {
+            "label": "mapping(uint256 => mapping(address => uint64))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_mapping(t_address,t_uint8))": {
+            "label": "mapping(uint256 => mapping(address => uint8))",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_struct(Quiz)9327_storage)": {
+            "label": "mapping(uint256 => struct CryptoQuizzes.Quiz)",
+            "numberOfBytes": "32"
+          },
+          "t_mapping(t_uint256,t_uint256)": {
+            "label": "mapping(uint256 => uint256)",
+            "numberOfBytes": "32"
+          },
+          "t_struct(Quiz)9327_storage": {
+            "label": "struct CryptoQuizzes.Quiz",
+            "members": [
+              {
+                "label": "creator",
+                "type": "t_address",
+                "offset": 0,
+                "slot": "0"
+              },
+              {
+                "label": "token",
+                "type": "t_address",
+                "offset": 0,
+                "slot": "1"
+              },
+              {
+                "label": "adminRecipient",
+                "type": "t_address",
+                "offset": 0,
+                "slot": "2"
+              },
+              {
+                "label": "entryFee",
+                "type": "t_uint96",
+                "offset": 20,
+                "slot": "2"
+              },
+              {
+                "label": "adminFeeBps",
+                "type": "t_uint96",
+                "offset": 0,
+                "slot": "3"
+              },
+              {
+                "label": "maxWinnersBps",
+                "type": "t_uint96",
+                "offset": 12,
+                "slot": "3"
+              },
+              {
+                "label": "baseDecimals",
+                "type": "t_uint8",
+                "offset": 24,
+                "slot": "3"
+              },
+              {
+                "label": "questionCount",
+                "type": "t_uint8",
+                "offset": 25,
+                "slot": "3"
+              },
+              {
+                "label": "winnersFinalized",
+                "type": "t_bool",
+                "offset": 26,
+                "slot": "3"
+              },
+              {
+                "label": "revealCount",
+                "type": "t_uint64",
+                "offset": 0,
+                "slot": "4"
+              },
+              {
+                "label": "start",
+                "type": "t_uint48",
+                "offset": 8,
+                "slot": "4"
+              },
+              {
+                "label": "commitDeadline",
+                "type": "t_uint48",
+                "offset": 14,
+                "slot": "4"
+              },
+              {
+                "label": "revealDeadline",
+                "type": "t_uint48",
+                "offset": 20,
+                "slot": "4"
+              },
+              {
+                "label": "claimDeadline",
+                "type": "t_uint48",
+                "offset": 26,
+                "slot": "4"
+              },
+              {
+                "label": "solutionPlainHash",
+                "type": "t_bytes32",
+                "offset": 0,
+                "slot": "5"
+              },
+              {
+                "label": "solutionRevealed",
+                "type": "t_bool",
+                "offset": 0,
+                "slot": "6"
+              },
+              {
+                "label": "adminFeeCharged",
+                "type": "t_bool",
+                "offset": 1,
+                "slot": "6"
+              },
+              {
+                "label": "winnersCount",
+                "type": "t_uint64",
+                "offset": 2,
+                "slot": "6"
+              },
+              {
+                "label": "claimedCount",
+                "type": "t_uint64",
+                "offset": 10,
+                "slot": "6"
+              },
+              {
+                "label": "registeredCount",
+                "type": "t_uint64",
+                "offset": 18,
+                "slot": "6"
+              },
+              {
+                "label": "totalCommitted",
+                "type": "t_uint128",
+                "offset": 0,
+                "slot": "7"
+              },
+              {
+                "label": "claimedOut",
+                "type": "t_uint128",
+                "offset": 16,
+                "slot": "7"
+              },
+              {
+                "label": "adminFeeAmount",
+                "type": "t_uint128",
+                "offset": 0,
+                "slot": "8"
+              },
+              {
+                "label": "referralAccrued",
+                "type": "t_uint128",
+                "offset": 16,
+                "slot": "8"
+              },
+              {
+                "label": "questionCommits",
+                "type": "t_array(t_bytes32)10_storage",
+                "offset": 0,
+                "slot": "9"
+              },
+              {
+                "label": "questionPlainHashes",
+                "type": "t_array(t_bytes32)10_storage",
+                "offset": 0,
+                "slot": "19"
+              }
+            ],
+            "numberOfBytes": "928"
+          },
+          "t_uint128": {
+            "label": "uint128",
+            "numberOfBytes": "16"
+          },
+          "t_uint48": {
+            "label": "uint48",
+            "numberOfBytes": "6"
+          },
+          "t_uint8": {
+            "label": "uint8",
+            "numberOfBytes": "1"
+          },
+          "t_uint96": {
+            "label": "uint96",
+            "numberOfBytes": "12"
+          }
+        },
+        "namespaces": {
+          "erc7201:openzeppelin.storage.ReentrancyGuard": [
+            {
+              "contract": "ReentrancyGuardUpgradeable",
+              "label": "_status",
+              "type": "t_uint256",
+              "src": "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol:43",
+              "offset": 0,
+              "slot": "0"
+            }
+          ],
+          "erc7201:openzeppelin.storage.Pausable": [
+            {
+              "contract": "PausableUpgradeable",
+              "label": "_paused",
+              "type": "t_bool",
+              "src": "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol:21",
+              "offset": 0,
+              "slot": "0"
+            }
+          ],
+          "erc7201:openzeppelin.storage.Ownable": [
+            {
+              "contract": "OwnableUpgradeable",
+              "label": "_owner",
+              "type": "t_address",
+              "src": "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol:24",
+              "offset": 0,
+              "slot": "0"
+            }
+          ],
+          "erc7201:openzeppelin.storage.Initializable": [
+            {
+              "contract": "Initializable",
+              "label": "_initialized",
+              "type": "t_uint64",
+              "src": "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol:69",
+              "offset": 0,
+              "slot": "0"
+            },
+            {
+              "contract": "Initializable",
+              "label": "_initializing",
+              "type": "t_bool",
+              "src": "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol:73",
+              "offset": 8,
+              "slot": "0"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
