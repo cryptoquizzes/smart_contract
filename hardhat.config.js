@@ -56,6 +56,11 @@ module.exports = {
       chainId: 84532
     },
     arbitrum: { url: ARBITRUM_RPC_URL || '', accounts },
+    arbitrumSepolia: {
+      url: 'https://sepolia-rollup.arbitrum.io/rpc',
+      accounts,
+      chainId: 421614
+    },
     optimism: { url: OPTIMISM_RPC_URL || '', accounts },
     polygon: { url: POLYGON_RPC_URL || '', accounts },
     bsc: { url: BSC_RPC_URL || '', accounts },
@@ -69,6 +74,7 @@ module.exports = {
       polygon: POLYGONSCAN_API_KEY || '',
       bsc: BSCSCAN_API_KEY || '',
       arbitrumOne: ARBISCAN_API_KEY || '',
+      arbitrumSepolia: ARBISCAN_API_KEY || '',
       optimisticEthereum: OPTIMISTIC_ETHERSCAN_API_KEY || '',
       avalanche: SNOWTRACE_API_KEY || '',
     },
@@ -79,6 +85,14 @@ module.exports = {
         urls: {
           apiURL: "https://api-sepolia.basescan.org/api",
           browserURL: "https://sepolia.basescan.org"
+        }
+      },
+      {
+        network: "arbitrumSepolia",
+        chainId: 421614,
+        urls: {
+          apiURL: "https://api-sepolia.arbiscan.io/api",
+          browserURL: "https://sepolia.arbiscan.io"
         }
       }
     ]
