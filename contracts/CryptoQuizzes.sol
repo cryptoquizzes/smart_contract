@@ -182,7 +182,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         
         adminRecipient = _adminRecipient;
         adminFeeBps = _adminFeeBps;
-        maxWinnersBps = 2000; // default 20%
+        maxWinnersBps = 2300; // default 23%
         referralBps = 300; // 3% of entry
         referrerShareBps = 300; // default 100% to referrer
         if (_adminFeeBps < referralBps) revert CQErr(19);
