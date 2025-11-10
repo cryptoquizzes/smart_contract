@@ -1,5 +1,7 @@
+require('ts-node/register');
 require('@nomicfoundation/hardhat-toolbox');
 require('@openzeppelin/hardhat-upgrades');
+require('hardhat-watcher');
 require('dotenv').config();
 
 const {
@@ -25,12 +27,34 @@ const accounts = PRIVATE_KEY ? [PRIVATE_KEY] : [];
 module.exports = {
   solidity: {
     version: '0.8.28',
-    settings: { optimizer: { enabled: true, runs: 200 }, viaIR: true },
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+      viaIR: true,
+      metadata: { bytecodeHash: 'none' },
+    },
+  },
+  paths: {
+    tests: "./test"
+  },
+  mocha: {
+    timeout: 100000,
+    require: ['ts-node/register'],
+    extension: ['ts'],
+    spec: 'test/**/*.ts'
   },
   networks: {
-    hardhat: {},
+    hardhat: { allowUnlimitedContractSize: true },
     sepolia: { url: SEPOLIA_RPC_URL || '', accounts },
-    base: { url: BASE_RPC_URL || '', accounts },
+    base: { 
+      url: BASE_RPC_URL || 'https://mainnet.base.org', 
+      accounts,
+      chainId: 8453
+    },
+    baseSepolia: { 
+      url: BASE_RPC_URL || 'https://sepolia.base.org', 
+      accounts,
+      chainId: 84532
+    },
     arbitrum: { url: ARBITRUM_RPC_URL || '', accounts },
     optimism: { url: OPTIMISM_RPC_URL || '', accounts },
     polygon: { url: POLYGON_RPC_URL || '', accounts },
@@ -41,11 +65,34 @@ module.exports = {
     apiKey: {
       sepolia: ETHERSCAN_API_KEY || '',
       base: BASESCAN_API_KEY || '',
+      baseSepolia: BASESCAN_API_KEY || '',
       polygon: POLYGONSCAN_API_KEY || '',
       bsc: BSCSCAN_API_KEY || '',
       arbitrumOne: ARBISCAN_API_KEY || '',
       optimisticEthereum: OPTIMISTIC_ETHERSCAN_API_KEY || '',
       avalanche: SNOWTRACE_API_KEY || '',
+    },
+    customChains: [
+      {
+        network: "baseSepolia",
+        chainId: 84532,
+        urls: {
+          apiURL: "https://api-sepolia.basescan.org/api",
+          browserURL: "https://sepolia.basescan.org"
+        }
+      }
+    ]
+  },
+  watcher: {
+    compilation: {
+      tasks: ['compile'],
+      files: ['./contracts'],
+      verbose: true,
+    },
+    test: {
+      tasks: [{ command: 'test', params: { testFiles: ['./test/CryptoQuizzes.test.ts'] } }],
+      files: ['./contracts/**/*', './test/**/*'],
+      verbose: true,
     },
   },
 };

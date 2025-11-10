@@ -4,18 +4,18 @@ pragma solidity ^0.8.24;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 contract TestERC20FeeOnTransfer is ERC20 {
-    uint8 private immutable _decimals;
+    uint8 private immutable DECIMALS;
     uint256 public feeBps;
     address public feeSink;
 
     constructor(string memory name_, string memory symbol_, uint8 decimals_, uint256 feeBps_, address feeSink_) ERC20(name_, symbol_) {
-        _decimals = decimals_;
+        DECIMALS = decimals_;
         feeBps = feeBps_;
         feeSink = feeSink_;
     }
 
     function decimals() public view override returns (uint8) {
-        return _decimals;
+        return DECIMALS;
     }
 
     function mint(address to, uint256 amount) external {

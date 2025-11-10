@@ -3,17 +3,18 @@ const { ethers, upgrades } = require("hardhat");
 require("dotenv").config();
 
 async function main() {
-  const feeRecipient = process.env.FEE_RECIPIENT;
-  const feeBps = parseInt(process.env.PLATFORM_FEE_BPS || "500", 10);
-  if (!feeRecipient) throw new Error("FEE_RECIPIENT missing in env");
-  if (feeBps > 2500) throw new Error("PLATFORM_FEE_BPS too high (max 2500)");
+  const adminRecipient = process.env.FEE_RECIPIENT;
+  const adminFeeBps = parseInt(process.env.PLATFORM_FEE_BPS || "3000", 10);
+  if (!adminRecipient) throw new Error("FEE_RECIPIENT missing in env");
+  if (adminFeeBps > 10000) throw new Error("PLATFORM_FEE_BPS too high (max 10000)");
 
   const [deployer] = await ethers.getSigners();
   console.log("Deployer:", deployer.address);
 
   const CryptoQuizzes = await ethers.getContractFactory("CryptoQuizzes");
-  const proxy = await upgrades.deployProxy(CryptoQuizzes, [feeRecipient, feeBps], {
+  const proxy = await upgrades.deployProxy(CryptoQuizzes, [adminRecipient, adminFeeBps], {
     kind: "uups",
+    unsafeAllow: ["constructor"],
   });
   await proxy.waitForDeployment();
   const proxyAddress = await proxy.getAddress();

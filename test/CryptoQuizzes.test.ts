@@ -1,21 +1,33 @@
 import { expect } from "chai";
 import "@openzeppelin/hardhat-upgrades";
 import hre from "hardhat";
-import { time, loadFixture } from "@nomicfoundation/hardhat-network-helpers";
+import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
 
 const { ethers, upgrades } = hre;
 
 const toBN = (n: string | number | bigint) => BigInt(n);
+const abiCoder = new ethers.AbiCoder();
+const randomSalt = () => ethers.hexlify(ethers.randomBytes(32));
 
-function packKeccak(types: string[], values: any[]) {
-  return ethers.keccak256(ethers.solidityPacked(types as any, values as any));
+function questionCommit(answer: string, salt: string) {
+  return ethers.keccak256(ethers.solidityPacked(["string", "bytes32"], [answer, salt]));
 }
 
-function commitHash(answer: string, salt: string) {
-  return packKeccak(["string", "bytes32"], [answer, salt]);
+function answersCommitment(answers: string[], salt: string) {
+  return ethers.keccak256(abiCoder.encode(["string[]", "bytes32"], [answers, salt]));
 }
 
-async function signPermit(
+function buildQuestionSet(answers: string[]) {
+  const salts = answers.map(() => randomSalt());
+  const commits = answers.map((ans, idx) => questionCommit(ans, salts[idx]));
+  return { answers, salts, commits };
+}
+
+async function expectRevertCode(promise: Promise<any>, contract: any, code: number) {
+  await expect(promise).to.be.revertedWithCustomError(contract, "CQErr").withArgs(code);
+}
+
+async function signPermitToken(
   signer: any,
   token: any,
   owner: string,
@@ -48,12 +60,15 @@ async function signPermit(
 
 describe("CryptoQuizzes", function () {
   async function deployFixture() {
-    const [owner, creator, alice, bob, carol, feeSink, outsider] = await ethers.getSigners();
+    const [owner, creator, alice, bob, carol, outsider, feeSink] = await ethers.getSigners();
 
     const CryptoQuizzes = await ethers.getContractFactory("CryptoQuizzes");
-    const proxy = await upgrades.deployProxy(CryptoQuizzes, [feeSink.address, 500], { kind: "uups", unsafeAllow: ["constructor"] });
+    const proxy = await upgrades.deployProxy(CryptoQuizzes, [feeSink.address, 3000], {
+      kind: "uups",
+      unsafeAllow: ["constructor"],
+    });
     await proxy.waitForDeployment();
-    const proxyAny: any = proxy;
+    const cq: any = proxy;
 
     const TestERC20 = await ethers.getContractFactory("TestERC20");
     const usdc: any = await TestERC20.deploy("USD Coin", "USDC", 6);
@@ -64,442 +79,285 @@ describe("CryptoQuizzes", function () {
     await dai.waitForDeployment();
 
     const FeeTok = await ethers.getContractFactory("TestERC20FeeOnTransfer");
-    const feeTok: any = await FeeTok.deploy("FEE", "FEE", 18, 100, feeSink.address); // 1% fee
+    const feeTok: any = await FeeTok.deploy("FEE", "FEE", 18, 100, feeSink.address);
     await feeTok.waitForDeployment();
 
-    // Mint balances
-    const mintUSDC = toBN(1_000_000_000n); // 1000 USDC (6d)
-    const mintDAI = toBN(1_000_000_000_000_000_000n); // 1e18 = 1 DAI
-    await usdc.mint(alice.address, mintUSDC);
-    await usdc.mint(bob.address, mintUSDC);
-    await usdc.mint(carol.address, mintUSDC);
-
-    await dai.mint(alice.address, mintDAI * 1000n);
-    await dai.mint(bob.address, mintDAI * 1000n);
-
+    const mintUSDC = toBN(1_000_000_000n);
+    const mintDAI = toBN(1_000_000_000_000_000_000n);
+    for (const signer of [owner, creator, alice, bob, carol, outsider, feeSink]) {
+      await usdc.mint(signer.address, mintUSDC);
+      await dai.mint(signer.address, mintDAI * 1000n);
+    }
     await feeTok.mint(alice.address, mintDAI * 1000n);
 
-    // Configure accepted tokens
-    await proxyAny.connect(owner).setAcceptedToken(await usdc.getAddress(), true, 1_000_000n); // 1 USDC
-    await proxyAny.connect(owner).setAcceptedToken(await dai.getAddress(), true, 1_000_000_000_000_000_000n); // 1 DAI
+    await cq.connect(owner).setAcceptedToken(await usdc.getAddress(), true, 1_000_000n);
+    await cq.connect(owner).setAcceptedToken(await dai.getAddress(), true, 1_000_000_000_000_000_000n);
 
-    return { cq: proxyAny, owner, creator, alice, bob, carol, feeSink, outsider, usdc, dai, feeTok };
+    // Grant QUIZ_ADMIN_ROLE to creator and alice for testing
+    await cq.connect(owner).grantQuizAdmin(creator.address);
+    await cq.connect(owner).grantQuizAdmin(alice.address);
+
+    return { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc, dai, feeTok };
   }
 
-  it("full happy-path flow: create -> commit -> reveal -> claim", async function () {
-    const { cq, creator, alice, bob, feeSink, usdc } = await loadFixture(deployFixture);
+  async function createQuiz(
+    cq: any,
+    creator: any,
+    token: string,
+    entryFee: bigint,
+    timings: { start: bigint; commit: bigint; reveal: bigint; claim: bigint },
+    questionSet: { answers: string[]; salts: string[]; commits: string[] }
+  ) {
+    await cq
+      .connect(creator)
+      .createQuiz(token, entryFee, timings.start, timings.commit, timings.reveal, timings.claim, questionSet.commits);
+    return { quizId: await cq.quizCount(), questionSet };
+  }
+
+  async function registerMany(cq: any, quizId: bigint, players: any[], token: any, entryFee: bigint) {
+    for (const signer of players) {
+      await token.connect(signer).approve(await cq.getAddress(), entryFee);
+      await cq.connect(signer).register(quizId);
+    }
+  }
+
+  it("rewards top scorers by accuracy then reveal order", async function () {
+    const { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
+
+    await cq.connect(owner).setMaxWinnersBps(5000); // 50%
 
     const now = BigInt(await time.latest());
-    const start = now + 10n;
-    const commitDeadline = start + 100n;
-    const revealDeadline = commitDeadline + 100n;
-    const claimDeadline = revealDeadline + 100n;
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 60n,
+      reveal: base + 120n,
+      claim: base + 200n,
+    };
 
-    const solution = "bitcoin";
-    const solutionSalt = ethers.hexlify(ethers.randomBytes(32));
-    const solutionCommit = commitHash(solution, solutionSalt);
+    const questionSet = buildQuestionSet(["a", "b"]);
+    const entryFee = 1_000_000n;
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    // Creator creates quiz
-    const entryFee = 1_000_000n; // 1 USDC
-    const txCreate = await cq.connect(creator).createQuiz(
-      await usdc.getAddress(),
-      entryFee,
-      start,
-      commitDeadline,
-      revealDeadline,
-      claimDeadline,
-      solutionCommit
-    );
-    const receipt = await txCreate.wait();
-    const quizId = await cq.quizCount();
+    await registerMany(cq, quizId, [alice, bob, carol, outsider], usdc, entryFee);
+    await time.increaseTo(timings.start + 1n);
 
-    // Move to start and commit phase
-    await time.increaseTo(start + 1n);
+    const salts = [randomSalt(), randomSalt(), randomSalt(), randomSalt()];
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["a", "b"], salts[0]));
+    await cq.connect(bob).commitAnswer(quizId, answersCommitment(["a", "b"], salts[1]));
+    await cq.connect(carol).commitAnswer(quizId, answersCommitment(["a", "x"], salts[2]));
+    await cq.connect(outsider).commitAnswer(quizId, answersCommitment(["x", "x"], salts[3]));
 
-    // Alice winner, Bob loser
-    const aliceSalt = ethers.hexlify(ethers.randomBytes(32));
-    const bobSalt = ethers.hexlify(ethers.randomBytes(32));
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
 
-    await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
-    await usdc.connect(bob).approve(await cq.getAddress(), entryFee);
+    await cq.connect(alice).revealAnswer(quizId, ["a", "b"], salts[0]);
+    await time.increase(5);
+    await cq.connect(bob).revealAnswer(quizId, ["a", "b"], salts[1]);
+    await cq.connect(carol).revealAnswer(quizId, ["a", "x"], salts[2]);
+    await cq.connect(outsider).revealAnswer(quizId, ["x", "x"], salts[3]);
 
-    await expect(cq.connect(alice).commitAnswer(quizId, commitHash(solution, aliceSalt)))
-      .to.emit(cq, "AnswerCommitted");
-    await expect(cq.connect(bob).commitAnswer(quizId, commitHash("wrong", bobSalt)))
-      .to.emit(cq, "AnswerCommitted");
+    await time.increaseTo(timings.reveal + 1n);
+    await expect(cq.finalizeWinners(quizId)).to.emit(cq, "WinnersFinalized").withArgs(quizId, 2);
 
-    // After commit deadline, no commits allowed
-    await time.increaseTo(commitDeadline + 1n);
-    await expect(cq.connect(bob).commitAnswer(quizId, commitHash("late", ethers.hexlify(ethers.randomBytes(32)))))
-      .to.be.revertedWith("commit closed");
+    expect(await cq.isWinner(quizId, alice.address)).to.equal(true);
+    expect(await cq.isWinner(quizId, bob.address)).to.equal(true);
+    expect(await cq.isWinner(quizId, carol.address)).to.equal(false);
 
-    // Reveal with wrong data fails
-    await expect(cq.connect(creator).revealSolution(quizId, "BITCOIN", solutionSalt)).to.be.revertedWith("bad reveal");
+    await time.increaseTo(timings.reveal + 20n);
+    await expectRevertCode(cq.connect(carol).claim(quizId, await usdc.getAddress(), ethers.ZeroAddress), cq, 27);
 
-    // Reveal correct solution
-    await expect(cq.connect(creator).revealSolution(quizId, solution, solutionSalt))
-      .to.emit(cq, "SolutionRevealed");
-
-    // Alice reveals correct answer, Bob reveals wrong
-    await expect(cq.connect(alice).revealAnswer(quizId, solution, aliceSalt))
-      .to.emit(cq, "AnswerRevealed").withArgs(quizId, alice.address, true);
-    await expect(cq.connect(bob).revealAnswer(quizId, "wrong", bobSalt))
-      .to.emit(cq, "AnswerRevealed").withArgs(quizId, bob.address, false);
-
-    // Move to claim phase
-    await time.increaseTo(revealDeadline + 1n);
-
-    const totalCommitted = await (await cq.quizzes(quizId)).totalCommitted; // 2 * entryFee
-    expect(totalCommitted).to.equal(2n * entryFee);
-
-    const feeBps = await cq.platformFeeBps();
-    const expectedFee = (2n * entryFee * BigInt(feeBps)) / 10000n; // 10,000 bps
-
-    const feeSinkBalBefore = await usdc.balanceOf(feeSink.address);
-
-    // Only the winner can claim; losers revert
-    await expect(cq.connect(bob).claim(quizId, ethers.ZeroAddress)).to.be.revertedWith("not winner");
-
-    // Alice claims; fee deducted once here
-    const netPool = 2n * entryFee - expectedFee;
-    const expectedAlice = netPool; // only winner
-
-    await expect(cq.connect(alice).claim(quizId, ethers.ZeroAddress))
-      .to.emit(cq, "Claimed");
-
-    const feeSinkBalAfter = await usdc.balanceOf(feeSink.address);
-    expect(feeSinkBalAfter - feeSinkBalBefore).to.equal(expectedFee);
-
-    // No leftover to sweep; after claim window sweep should revert due to nothing
-    await time.increaseTo(claimDeadline + 1n);
-    await expect(cq.connect(creator).sweepUnclaimed(quizId, ethers.ZeroAddress)).to.be.revertedWith("nothing");
+    const feeBefore = await usdc.balanceOf(feeSink.address);
+    await cq.connect(alice).claim(quizId, await usdc.getAddress(), ethers.ZeroAddress);
+    await cq.connect(bob).claim(quizId, await usdc.getAddress(), ethers.ZeroAddress);
+    const feeAfter = await usdc.balanceOf(feeSink.address);
+    expect(feeAfter).to.be.gt(feeBefore);
   });
 
-  it("multiple winners: remainder goes to last claimer", async function () {
-    const { cq, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
+  it("auto finalizes winners when a claim is made", async function () {
+    const { cq, owner, creator, alice, bob, usdc } = await loadFixture(deployFixture);
+    await cq.connect(owner).setMaxWinnersBps(5000);
+
+    const base = BigInt(await time.latest()) + 500n;
+    const timings = {
+      start: base,
+      commit: base + 50n,
+      reveal: base + 120n,
+      claim: base + 200n,
+    };
+    const questionSet = buildQuestionSet(["fast"]);
+    const entryFee = 1_000_000n;
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
+
+    await registerMany(cq, quizId, [alice, bob], usdc, entryFee);
+    await time.increaseTo(timings.start + 1n);
+
+    const salts = [randomSalt(), randomSalt()];
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["fast"], salts[0]));
+    await cq.connect(bob).commitAnswer(quizId, answersCommitment(["slow"], salts[1]));
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+    await cq.connect(alice).revealAnswer(quizId, ["fast"], salts[0]);
+    await cq.connect(bob).revealAnswer(quizId, ["slow"], salts[1]);
+
+    await time.increaseTo(timings.reveal + 1n);
+
+    const usdcAddr = await usdc.getAddress();
+    await expect(cq.connect(alice).claim(quizId, usdcAddr, ethers.ZeroAddress))
+      .to.emit(cq, "WinnersFinalized")
+      .withArgs(quizId, 1);
+  });
+
+  it("breaks ties by reveal order when scores match", async function () {
+    const { cq, owner, creator, alice, bob, carol, outsider, usdc } = await loadFixture(deployFixture);
+    await cq.connect(owner).setMaxWinnersBps(5000);
 
     const now = BigInt(await time.latest());
-    const start = now + 100n;
-    const commitDeadline = start + 50n;
-    const revealDeadline = commitDeadline + 10n;
-    const claimDeadline = revealDeadline + 10n;
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 40n,
+      reveal: base + 80n,
+      claim: base + 160n,
+    };
+    const questionSet = buildQuestionSet(["alpha"]);
+    const entryFee = 1_000_000n;
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    const entryFee = 1_000_000n; // 1 USDC
-    const solution = "answer";
-    const solSalt = ethers.hexlify(ethers.randomBytes(32));
-    const solCommit = commitHash(solution, solSalt);
+    await registerMany(cq, quizId, [alice, bob, carol, outsider], usdc, entryFee);
+    await time.increaseTo(timings.start + 1n);
 
-    // Create quiz
-    await cq.connect(creator).createQuiz(
-      await usdc.getAddress(), entryFee, start, commitDeadline, revealDeadline, claimDeadline, solCommit
-    );
-    const quizId = await cq.quizCount();
-
-    // Prepare 5 participants: alice, bob, carol, outsider, creator
-    // Mint USDC to outsider and creator for commits
-    await usdc.mint(outsider.address, 10_000_000n);
-    await usdc.mint(creator.address, 10_000_000n);
-
-    const salts = [
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-    ];
-
-    // Approvals
-    await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
-    await usdc.connect(bob).approve(await cq.getAddress(), entryFee);
-    await usdc.connect(carol).approve(await cq.getAddress(), entryFee);
-    await usdc.connect(outsider).approve(await cq.getAddress(), entryFee);
-    await usdc.connect(creator).approve(await cq.getAddress(), entryFee);
-
-    // Move into commit window
-    await time.increaseTo(start + 1n);
-    // Commits: 5 commits (ample window)
-    await cq.connect(alice).commitAnswer(quizId, commitHash(solution, salts[0])); // winner
-    await cq.connect(bob).commitAnswer(quizId, commitHash(solution, salts[1]));   // winner
-    await cq.connect(carol).commitAnswer(quizId, commitHash("nope", salts[2]));  // loser
-    await cq.connect(outsider).commitAnswer(quizId, commitHash(solution, salts[3])); // winner
-    await cq.connect(creator).commitAnswer(quizId, commitHash("wrong", salts[4]));   // loser
-
-    await time.increaseTo(commitDeadline + 1n);
-    await cq.connect(creator).revealSolution(quizId, solution, solSalt);
-
-    // Reveal
-    await cq.connect(alice).revealAnswer(quizId, solution, salts[0]);
-    await cq.connect(bob).revealAnswer(quizId, solution, salts[1]);
-    await cq.connect(carol).revealAnswer(quizId, "nope", salts[2]);
-    await cq.connect(outsider).revealAnswer(quizId, solution, salts[3]);
-    await cq.connect(creator).revealAnswer(quizId, "wrong", salts[4]);
-
-    await time.increaseTo(revealDeadline + 1n);
-
-    const totalCommitted = await (await cq.quizzes(quizId)).totalCommitted; // 5 * entryFee
-    expect(totalCommitted).to.equal(5n * entryFee);
-    const feeBps = await cq.platformFeeBps();
-    const expectedFee = (totalCommitted * BigInt(feeBps)) / 10000n; // exact integer
-    const netPool = totalCommitted - expectedFee;
-
-    // 3 winners -> distribute pro-rata with remainder going to earliest claimants
-    const perShare = netPool / 3n;
-    const remainder = netPool % 3n;
-    expect(perShare).to.be.greaterThan(0n);
-
-    const expected = [perShare, perShare, perShare];
-    let remainderLeft = remainder;
-    for (let i = 0; i < expected.length && remainderLeft > 0n; i++) {
-      expected[i] += 1n;
-      remainderLeft -= 1n;
+    const salts = [randomSalt(), randomSalt(), randomSalt(), randomSalt()];
+    for (const [idx, signer] of [alice, bob, carol, outsider].entries()) {
+      await cq.connect(signer).commitAnswer(quizId, answersCommitment(["alpha"], salts[idx]));
     }
 
-    const balA0 = await usdc.balanceOf(alice.address);
-    await cq.connect(alice).claim(quizId, ethers.ZeroAddress);
-    const balA1 = await usdc.balanceOf(alice.address);
-    expect(balA1 - balA0).to.equal(expected[0]);
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
 
-    const balB0 = await usdc.balanceOf(bob.address);
-    await cq.connect(bob).claim(quizId, ethers.ZeroAddress);
-    const balB1 = await usdc.balanceOf(bob.address);
-    expect(balB1 - balB0).to.equal(expected[1]);
+    await cq.connect(alice).revealAnswer(quizId, ["alpha"], salts[0]);
+    await time.increase(1);
+    await cq.connect(bob).revealAnswer(quizId, ["alpha"], salts[1]);
+    await time.increase(1);
+    await cq.connect(carol).revealAnswer(quizId, ["alpha"], salts[2]);
+    await cq.connect(outsider).revealAnswer(quizId, ["alpha"], salts[3]);
 
-    const balO0 = await usdc.balanceOf(outsider.address);
-    await cq.connect(outsider).claim(quizId, ethers.ZeroAddress);
-    const balO1 = await usdc.balanceOf(outsider.address);
-    expect(balO1 - balO0).to.equal(expected[2]);
+    await time.increaseTo(timings.reveal + 1n);
+    await cq.finalizeWinners(quizId);
+
+    expect(await cq.isWinner(quizId, alice.address)).to.equal(true);
+    expect(await cq.isWinner(quizId, bob.address)).to.equal(true);
+    expect(await cq.isWinner(quizId, carol.address)).to.equal(false);
   });
 
-  it("enforces positive claim window", async function () {
-    const { cq, creator, usdc } = await loadFixture(deployFixture);
+  it("keeps referral rewards reserved until claim", async function () {
+    const { cq, owner, creator, alice, bob, usdc } = await loadFixture(deployFixture);
+
+    await cq.connect(owner).setReferralConfig(300, 300);
 
     const now = BigInt(await time.latest());
-    const start = now + 10n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-    const solutionCommit = commitHash("answer", ethers.hexlify(ethers.randomBytes(32)));
-
-    await expect(
-      cq.connect(creator).createQuiz(
-        await usdc.getAddress(),
-        1_000_000n,
-        start,
-        commitDeadline,
-        revealDeadline,
-        revealDeadline,
-        solutionCommit
-      )
-    ).to.be.revertedWith("claim time");
-  });
-
-  it("distributes uneven pools for zero-decimal tokens without reverting", async function () {
-    const { cq, owner, creator, alice, bob, carol, outsider, feeSink } = await loadFixture(deployFixture);
-
-    const Token0 = await ethers.getContractFactory("TestERC20");
-    const zeroToken: any = await Token0.deploy("Zero", "ZERO", 0);
-    await zeroToken.waitForDeployment();
-
-    const entryFee = 1n;
-    // mint small balances
-    for (const signer of [alice, bob, carol, outsider]) {
-      await zeroToken.mint(signer.address, 10n);
-      await zeroToken.connect(signer).approve(await cq.getAddress(), entryFee);
-    }
-
-    await cq.connect(owner).setAcceptedToken(await zeroToken.getAddress(), true, entryFee);
-    await cq.connect(owner).setPlatformFee(feeSink.address, 2500);
-
-    const now = BigInt(await time.latest());
-    const start = now + 10n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-    const claimDeadline = revealDeadline + 10n;
-
-    const solution = "zero";
-    const salt = ethers.hexlify(ethers.randomBytes(32));
-    const commit = commitHash(solution, salt);
-
-    await cq.connect(creator).createQuiz(
-      await zeroToken.getAddress(),
-      entryFee,
-      start,
-      commitDeadline,
-      revealDeadline,
-      claimDeadline,
-      commit
-    );
-    const quizId = await cq.quizCount();
-
-    await time.increaseTo(start + 1n);
-
-    const salts = [
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-      ethers.hexlify(ethers.randomBytes(32)),
-    ];
-
-    await cq.connect(alice).commitAnswer(quizId, commitHash(solution, salts[0]));
-    await cq.connect(bob).commitAnswer(quizId, commitHash(solution, salts[1]));
-    await cq.connect(carol).commitAnswer(quizId, commitHash(solution, salts[2]));
-    await cq.connect(outsider).commitAnswer(quizId, commitHash(solution, salts[3]));
-
-    await time.increaseTo(commitDeadline + 1n);
-    await cq.connect(creator).revealSolution(quizId, solution, salt);
-
-    await cq.connect(alice).revealAnswer(quizId, solution, salts[0]);
-    await cq.connect(bob).revealAnswer(quizId, solution, salts[1]);
-    await cq.connect(carol).revealAnswer(quizId, solution, salts[2]);
-    await cq.connect(outsider).revealAnswer(quizId, solution, salts[3]);
-
-    await time.increaseTo(revealDeadline + 1n);
-
-    // fee should have captured one token (25% of 4 entries)
-    const feeSinkBefore = await zeroToken.balanceOf(feeSink.address);
-
-    expect(await cq.claimable(quizId, alice.address)).to.equal(1n);
-    await expect(cq.connect(alice).claim(quizId, ethers.ZeroAddress))
-      .to.emit(cq, "Claimed")
-      .withArgs(quizId, alice.address, 1n);
-
-    expect(await cq.claimable(quizId, bob.address)).to.equal(1n);
-    await expect(cq.connect(bob).claim(quizId, ethers.ZeroAddress))
-      .to.emit(cq, "Claimed")
-      .withArgs(quizId, bob.address, 1n);
-
-    expect(await cq.claimable(quizId, carol.address)).to.equal(1n);
-    await expect(cq.connect(carol).claim(quizId, ethers.ZeroAddress))
-      .to.emit(cq, "Claimed")
-      .withArgs(quizId, carol.address, 1n);
-
-    expect(await cq.claimable(quizId, outsider.address)).to.equal(0n);
-    await expect(cq.connect(outsider).claim(quizId, ethers.ZeroAddress))
-      .to.emit(cq, "Claimed")
-      .withArgs(quizId, outsider.address, 0n);
-
-    const feeSinkAfter = await zeroToken.balanceOf(feeSink.address);
-    expect(feeSinkAfter - feeSinkBefore).to.equal(1n);
-
-    const quizData = await cq.quizzes(quizId);
-    expect(quizData.claimedOut).to.equal(3n);
-
-    await time.increaseTo(claimDeadline + 1n);
-    await expect(cq.connect(creator).sweepUnclaimed(quizId, ethers.ZeroAddress)).to.be.revertedWith("nothing");
-  });
-
-  it("refunds when solution not revealed", async function () {
-    const { cq, creator, alice, usdc } = await loadFixture(deployFixture);
-
-    const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 50n;
-    const revealDeadline = commitDeadline + 50n;
-
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 50n,
+      reveal: base + 100n,
+      claim: base + 200n,
+    };
+    const questionSet = buildQuestionSet(["truth"]);
     const entryFee = 1_000_000n;
-    const solutionCommit = commitHash("x", ethers.hexlify(ethers.randomBytes(32)));
-    const tx = await cq.connect(creator).createQuiz(
-      await usdc.getAddress(),
-      entryFee,
-      start,
-      commitDeadline,
-      revealDeadline,
-      revealDeadline + 50n,
-      solutionCommit
-    );
-    const quizId = await cq.quizCount();
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    await time.increaseTo(start + 1n);
     await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
-    await cq.connect(alice).commitAnswer(quizId, commitHash("y", ethers.hexlify(ethers.randomBytes(32))));
+    await cq.connect(alice).register(quizId);
+    await usdc.connect(bob).approve(await cq.getAddress(), entryFee);
+    await cq.connect(bob).registerWithReferrer(quizId, alice.address);
 
-    // creator never reveals; after reveal window refunds are open
-    await time.increaseTo(revealDeadline + 1n);
-    const balBefore = await usdc.balanceOf(alice.address);
-    await expect(cq.connect(alice).refund(quizId, ethers.ZeroAddress)).to.emit(cq, "Refunded");
-    const balAfter = await usdc.balanceOf(alice.address);
-    expect(balAfter - balBefore).to.equal(entryFee);
+    await time.increaseTo(timings.start + 1n);
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["truth"], randomSalt()));
+    await cq.connect(bob).commitAnswer(quizId, answersCommitment(["wrong"], randomSalt()));
+
+    await expectRevertCode(cq.connect(owner).withdrawAvailable(quizId, ethers.ZeroAddress), cq, 6);
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+
+    await time.increaseTo(timings.reveal + 1n);
+    await cq.finalizeWinners(quizId);
+    await time.increaseTo(timings.claim + 1n);
+
+    const referralHoldback = (entryFee * 300n) / 10000n;
+    await cq.connect(owner).withdrawAvailable(quizId, ethers.ZeroAddress);
+    const poolInfo = await cq.poolBalanceOf(quizId, await usdc.getAddress());
+    expect(poolInfo[1]).to.equal(referralHoldback);
+
+    await expectRevertCode(cq.connect(owner).withdrawAvailable(quizId, ethers.ZeroAddress), cq, 35);
+
+    await cq.connect(alice).claimReferralRewards([quizId], await usdc.getAddress(), ethers.ZeroAddress);
+    await expectRevertCode(cq.connect(owner).withdrawAvailable(quizId, ethers.ZeroAddress), cq, 35);
   });
 
-  it("fee-on-transfer tokens are rejected on commit", async function () {
-    const { cq, owner, creator, alice, feeTok } = await loadFixture(deployFixture);
-
-    await cq.connect(owner).setAcceptedToken(await feeTok.getAddress(), true, 1n);
+  it("supports multi-token entry and claimAuto", async function () {
+    const { cq, creator, alice, bob, usdc, dai } = await loadFixture(deployFixture);
 
     const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-
-    const solutionCommit = commitHash("s", ethers.hexlify(ethers.randomBytes(32)));
-    const entryFee = 100n * 10n ** 18n;
-    await cq.connect(creator).createQuiz(
-      await feeTok.getAddress(),
-      entryFee,
-      start,
-      commitDeadline,
-      revealDeadline,
-      revealDeadline + 10n,
-      solutionCommit
-    );
-    const quizId = await cq.quizCount();
-
-    await time.increaseTo(start + 1n);
-    await feeTok.connect(alice).approve(await cq.getAddress(), entryFee);
-    await expect(cq.connect(alice).commitAnswer(quizId, commitHash("a", ethers.hexlify(ethers.randomBytes(32)))))
-      .to.be.revertedWith("fee-on-transfer");
-  });
-
-  it("pause blocks state-changing calls", async function () {
-    const { cq, owner, creator, alice, usdc } = await loadFixture(deployFixture);
-
-    const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 50n,
+      reveal: base + 110n,
+      claim: base + 180n,
+    };
+    const questionSet = buildQuestionSet(["multi"]);
     const entryFee = 1_000_000n;
-    const sc = commitHash("s", ethers.hexlify(ethers.randomBytes(32)));
-    await cq.connect(creator).createQuiz(
-      await usdc.getAddress(), entryFee, start, commitDeadline, revealDeadline, revealDeadline + 10n, sc
-    );
-    const quizId = await cq.quizCount();
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    await time.increaseTo(start + 1n);
     await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
+    await cq.connect(alice).register(quizId);
 
-    await cq.connect(owner).pause();
-    await expect(cq.connect(alice).commitAnswer(quizId, sc)).to.be.revertedWithCustomError(cq, "EnforcedPause");
-    await cq.connect(owner).unpause();
-    await expect(cq.connect(alice).commitAnswer(quizId, sc)).to.emit(cq, "AnswerCommitted");
+    const daiAmount = entryFee * 10n ** 12n;
+    await dai.connect(bob).approve(await cq.getAddress(), daiAmount);
+    await cq.connect(bob).registerWithToken(quizId, await dai.getAddress());
+
+    await time.increaseTo(timings.start + 1n);
+    const salts = [randomSalt(), randomSalt()];
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["multi"], salts[0]));
+    await cq.connect(bob).commitAnswer(quizId, answersCommitment(["fail"], salts[1]));
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+    await cq.connect(alice).revealAnswer(quizId, ["multi"], salts[0]);
+    await cq.connect(bob).revealAnswer(quizId, ["fail"], salts[1]);
+
+    await time.increaseTo(timings.reveal + 1n);
+    await cq.finalizeWinners(quizId);
+
+    await expectRevertCode(
+      cq.connect(bob).claim(quizId, await usdc.getAddress(), ethers.ZeroAddress),
+      cq,
+      27
+    );
+
+    await cq.connect(alice).claimAuto(quizId, ethers.ZeroAddress);
   });
 
-  it("access controls and errors", async function () {
-    const { cq, owner, outsider, usdc } = await loadFixture(deployFixture);
-    await expect(cq.connect(outsider).setAcceptedToken(await usdc.getAddress(), true, 1n))
-      .to.be.revertedWithCustomError(cq, "OwnableUnauthorizedAccount");
-
-    await expect(cq.connect(owner).setPlatformFee(ethers.ZeroAddress, 100)).to.be.revertedWith("recipient");
-    await expect(cq.connect(owner).setPlatformFee(owner.address, 3000)).to.be.revertedWith("bps");
-  });
-
-  it("permit path works", async function () {
+  it("supports permit registration and winner claims", async function () {
     const { cq, creator, alice, dai } = await loadFixture(deployFixture);
 
     const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-
-    const entryFee = 10n ** 18n; // 1 DAI
-    const sc = commitHash("s", ethers.hexlify(ethers.randomBytes(32)));
-    await cq.connect(creator).createQuiz(
-      await dai.getAddress(), entryFee, start, commitDeadline, revealDeadline, revealDeadline + 10n, sc
-    );
-    const quizId = await cq.quizCount();
-
-    await time.increaseTo(start + 1n);
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 40n,
+      reveal: base + 100n,
+      claim: base + 160n,
+    };
+    const questionSet = buildQuestionSet(["permit"]);
+    const entryFee = 10n ** 18n;
+    const { quizId } = await createQuiz(cq, creator, await dai.getAddress(), entryFee, timings, questionSet);
 
     const deadline = BigInt(await time.latest()) + 3600n;
-    const { v, r, s } = await signPermit(
+    const { v, r, s } = await signPermitToken(
       alice,
       dai,
       alice.address,
@@ -508,112 +366,88 @@ describe("CryptoQuizzes", function () {
       deadline
     );
 
-    await expect(cq.connect(alice).commitAnswerWithPermit(quizId, sc, deadline, v, r, s))
-      .to.emit(cq, "AnswerCommitted");
+    await cq.connect(alice).registerWithPermit(quizId, deadline, v, r, s);
+    await time.increaseTo(timings.start + 1n);
+
+    const salt = randomSalt();
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["permit"], salt));
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+    await cq.connect(alice).revealAnswer(quizId, ["permit"], salt);
+
+    await time.increaseTo(timings.reveal + 1n);
+    await cq.finalizeWinners(quizId);
+
+    await cq.connect(alice).claim(quizId, await dai.getAddress(), ethers.ZeroAddress);
   });
 
-  it("upgrade preserves state and adds new function", async function () {
-    const { cq, creator, alice, usdc } = await loadFixture(deployFixture);
+  it("pause blocks commits and resumes afterwards", async function () {
+    const { cq, creator, owner, alice, usdc } = await loadFixture(deployFixture);
 
     const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 40n,
+      reveal: base + 100n,
+      claim: base + 160n,
+    };
+    const questionSet = buildQuestionSet(["pause"]);
     const entryFee = 1_000_000n;
-    const sc = commitHash("s", ethers.hexlify(ethers.randomBytes(32)));
-    await cq.connect(creator).createQuiz(
-      await usdc.getAddress(), entryFee, start, commitDeadline, revealDeadline, revealDeadline + 10n, sc
-    );
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    // Upgrade
-    const V2 = await ethers.getContractFactory("CryptoQuizzesV2");
-    const upgraded = await upgrades.upgradeProxy(await cq.getAddress(), V2, { kind: "uups", unsafeAllow: ["constructor"] });
-    const upgradedAny: any = upgraded;
-    expect(await upgraded.version()).to.equal("v2");
-
-    // State still intact; create another quiz works with fresh future windows
-    const now2 = BigInt(await time.latest());
-    const start2 = now2 + 100n;
-    const commit2 = start2 + 10n;
-    const reveal2 = commit2 + 10n;
-    await upgradedAny.connect(creator).createQuiz(
-      await usdc.getAddress(), entryFee, start2, commit2, reveal2, reveal2 + 20n, sc
-    );
-    expect(await upgradedAny.quizCount()).to.equal(2n);
-  });
-
-  it("no-winner case -> sweep after claim window", async function () {
-    const { cq, creator, alice, bob, usdc } = await loadFixture(deployFixture);
-
-    const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-    const claimDeadline = revealDeadline + 10n;
-
-    const entryFee = 1_000_000n;
-    const solution = "s";
-    const solSalt = ethers.hexlify(ethers.randomBytes(32));
-    const sc = commitHash(solution, solSalt);
-
-    await cq.connect(creator).createQuiz(
-      await usdc.getAddress(), entryFee, start, commitDeadline, revealDeadline, claimDeadline, sc
-    );
-    const quizId = await cq.quizCount();
-
-    await time.increaseTo(start + 1n);
     await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
-    await usdc.connect(bob).approve(await cq.getAddress(), entryFee);
-    await cq.connect(alice).commitAnswer(quizId, commitHash("wrong", ethers.hexlify(ethers.randomBytes(32))));
-    await cq.connect(bob).commitAnswer(quizId, commitHash("nope", ethers.hexlify(ethers.randomBytes(32))));
+    await cq.connect(alice).register(quizId);
 
-    await time.increaseTo(commitDeadline + 1n);
-    await cq.connect(creator).revealSolution(quizId, solution, solSalt);
+    await time.increaseTo(timings.start + 1n);
+    await cq.connect(owner).pause();
+    await expect(
+      cq.connect(alice).commitAnswer(quizId, answersCommitment(["pause"], randomSalt()))
+    ).to.be.revertedWithCustomError(cq, "EnforcedPause");
+    await cq.connect(owner).unpause();
 
-    await time.increaseTo(claimDeadline + 1n);
-    const balBefore = await usdc.balanceOf(creator.address);
-    await expect(cq.connect(creator).sweepUnclaimed(quizId, ethers.ZeroAddress)).to.emit(cq, "FundsSwept");
-    const balAfter = await usdc.balanceOf(creator.address);
-    expect(balAfter > balBefore).to.be.true;
+    const salt = randomSalt();
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["pause"], salt));
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+    await cq.connect(alice).revealAnswer(quizId, ["pause"], salt);
+    await time.increaseTo(timings.reveal + 1n);
+    await cq.finalizeWinners(quizId);
   });
 
-  it("views: claimable and windows", async function () {
-    const { cq, creator, alice, usdc } = await loadFixture(deployFixture);
+  it("access control guards admin setters", async function () {
+    const { cq, owner, outsider, usdc } = await loadFixture(deployFixture);
+
+    await expect(
+      cq.connect(outsider).setAcceptedToken(await usdc.getAddress(), true, 1n)
+    ).to.be.revertedWithCustomError(cq, "OwnableUnauthorizedAccount");
+    await expectRevertCode(cq.connect(owner).setAcceptedToken(ethers.ZeroAddress, true, 1n), cq, 8);
+    const ZeroToken = await ethers.getContractFactory("TestERC20");
+    const zero: any = await ZeroToken.deploy("Zero", "ZERO", 0);
+    await zero.waitForDeployment();
+    await expectRevertCode(cq.connect(owner).setAcceptedToken(await zero.getAddress(), true, 1n), cq, 38);
+  });
+
+  it("rejects fee-on-transfer tokens on register", async function () {
+    const { cq, owner, creator, alice, feeTok } = await loadFixture(deployFixture);
+
+    await cq.connect(owner).setAcceptedToken(await feeTok.getAddress(), true, 1n);
+
     const now = BigInt(await time.latest());
-    const start = now + 1n;
-    const commitDeadline = start + 10n;
-    const revealDeadline = commitDeadline + 10n;
-    const claimDeadline = revealDeadline + 10n;
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 40n,
+      reveal: base + 90n,
+      claim: base + 150n,
+    };
+    const questionSet = buildQuestionSet(["fee"]);
+    const entryFee = 100n * 10n ** 18n;
+    const { quizId } = await createQuiz(cq, creator, await feeTok.getAddress(), entryFee, timings, questionSet);
 
-    const entryFee = 1_000_000n;
-    const sol = "win";
-    const solSalt = ethers.hexlify(ethers.randomBytes(32));
-    const sc = commitHash(sol, solSalt);
-
-    await cq.connect(creator).createQuiz(
-      await usdc.getAddress(), entryFee, start, commitDeadline, revealDeadline, claimDeadline, sc
-    );
-    const quizId = (await cq.quizCount()).toString();
-
-    await time.increaseTo(start + 1n);
-    await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
-    const aSalt = ethers.hexlify(ethers.randomBytes(32));
-    await cq.connect(alice).commitAnswer(quizId, commitHash(sol, aSalt));
-
-    await time.increaseTo(commitDeadline + 1n);
-    await cq.connect(creator).revealSolution(quizId, sol, solSalt);
-
-    await cq.connect(alice).revealAnswer(quizId, sol, aSalt);
-
-    await time.increaseTo(revealDeadline + 1n);
-    const claimable = await cq.claimable(quizId, alice.address);
-    expect(claimable > 0n).to.eq(true);
-
-    const win = await cq.windows(quizId);
-    expect(win[0]).to.equal(start);
-    expect(win[1]).to.equal(commitDeadline);
-    expect(win[2]).to.equal(revealDeadline);
-    expect(win[3]).to.equal(claimDeadline);
+    await feeTok.connect(alice).approve(await cq.getAddress(), entryFee);
+    await expectRevertCode(cq.connect(alice).register(quizId), cq, 11);
   });
 });

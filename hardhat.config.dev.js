@@ -1,0 +1,66 @@
+require('ts-node/register');
+require('@nomicfoundation/hardhat-toolbox');
+require('@openzeppelin/hardhat-upgrades');
+require('dotenv').config();
+
+const {
+  PRIVATE_KEY,
+  SEPOLIA_RPC_URL,
+  BASE_RPC_URL,
+  ARBITRUM_RPC_URL,
+  OPTIMISM_RPC_URL,
+  POLYGON_RPC_URL,
+  BSC_RPC_URL,
+  AVALANCHE_RPC_URL,
+  ETHERSCAN_API_KEY,
+  BASESCAN_API_KEY,
+  POLYGONSCAN_API_KEY,
+  BSCSCAN_API_KEY,
+  ARBISCAN_API_KEY,
+  OPTIMISTIC_ETHERSCAN_API_KEY,
+  SNOWTRACE_API_KEY,
+} = process.env;
+
+const accounts = PRIVATE_KEY ? [PRIVATE_KEY] : [];
+
+// FAST DEV MODE - No IR optimization
+module.exports = {
+  solidity: {
+    version: '0.8.28',
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+      viaIR: false, // ⚡ FAST: Disabled for development
+      metadata: { bytecodeHash: 'none' },
+    },
+  },
+  paths: {
+    tests: "./test"
+  },
+  mocha: {
+    timeout: 100000,
+    require: ['ts-node/register'],
+    extension: ['ts'],
+    spec: 'test/**/*.ts'
+  },
+  networks: {
+    hardhat: { allowUnlimitedContractSize: true },
+    sepolia: { url: SEPOLIA_RPC_URL || '', accounts },
+    base: { url: BASE_RPC_URL || '', accounts },
+    arbitrum: { url: ARBITRUM_RPC_URL || '', accounts },
+    optimism: { url: OPTIMISM_RPC_URL || '', accounts },
+    polygon: { url: POLYGON_RPC_URL || '', accounts },
+    bsc: { url: BSC_RPC_URL || '', accounts },
+    avalanche: { url: AVALANCHE_RPC_URL || '', accounts },
+  },
+  etherscan: {
+    apiKey: {
+      sepolia: ETHERSCAN_API_KEY || '',
+      base: BASESCAN_API_KEY || '',
+      polygon: POLYGONSCAN_API_KEY || '',
+      bsc: BSCSCAN_API_KEY || '',
+      arbitrumOne: ARBISCAN_API_KEY || '',
+      optimisticEthereum: OPTIMISTIC_ETHERSCAN_API_KEY || '',
+      avalanche: SNOWTRACE_API_KEY || '',
+    },
+  },
+};

@@ -1,0 +1,872 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
+import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+
+contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, PausableUpgradeable, ReentrancyGuardUpgradeable {
+    using SafeERC20 for IERC20;
+    // Users must complete registration (prepay) before this cutoff relative to quiz start
+    uint32 public constant REGISTER_CUTOFF = 120; // seconds
+    uint8 public constant BASE_DECIMALS = 6;
+    uint8 public constant MAX_TOKENS_PER_QUIZ = 5;
+
+    struct Quiz {
+        address creator;            // 20
+        address token;              // 20
+        address adminRecipient;     // 20
+        uint96 entryFee;            // 12
+        uint96 adminFeeBps;         // 12
+        uint96 maxWinnersBps;       // 12
+        uint8 baseDecimals;         // 1
+        uint48 start;               // 6
+        uint48 commitDeadline;      // 6
+        uint48 revealDeadline;      // 6
+        uint48 claimDeadline;       // 6
+        bytes32 solutionCommit;     // 32
+        bytes32 solutionPlainHash;  // 32
+        bool solutionRevealed;      // 1
+        bool adminFeeCharged;       // 1
+        uint64 winnersCount;        // 8
+        uint64 claimedCount;        // 8
+        uint64 registeredCount;     // 8
+        uint128 totalCommitted;     // 16
+        uint128 claimedOut;         // 16
+        uint128 adminFeeAmount;     // 16
+        uint128 referralAccrued;    // 16
+    }
+
+    uint256 public quizCount;
+    mapping(uint256 => Quiz) public quizzes;
+
+    // quizId => participant => state
+    mapping(uint256 => mapping(address => bytes32)) public commitments;
+    mapping(uint256 => mapping(address => bool)) public hasCommitted;
+    mapping(uint256 => mapping(address => bool)) public hasRevealed;
+    mapping(uint256 => mapping(address => bytes32)) public answerPlainHash;
+    mapping(uint256 => mapping(address => bool)) public isWinner;
+    mapping(uint256 => mapping(address => bool)) public hasClaimed;
+    mapping(uint256 => mapping(address => bool)) public refunded;
+    mapping(uint256 => mapping(address => uint256)) public paidAmount;
+
+    // token allowlist and per-token minimums
+    mapping(address => bool) public acceptedTokens;
+    mapping(address => uint256) public minEntryByToken;
+    mapping(address => uint8) public tokenDecimals;
+
+    address public adminRecipient;
+    uint96 public adminFeeBps; // max 100%
+    uint96 public maxWinnersBps; // percent of registrants eligible as winners
+    uint96 public referralBps;   // portion of entry allocated to referrals
+    uint96 public referrerShareBps; // portion of referralBps sent to referrer
+
+    mapping(address => address) public referrerOf;
+    mapping(address => bool) public hasParticipated;
+    mapping(uint256 => mapping(address => uint256)) private _referrerRewardByQuiz; // quizId => referrer => amount
+    mapping(uint256 => mapping(address => uint256)) private _referrerRewardFromReferee; // quizId => referee => amount
+    mapping(uint256 => mapping(address => uint256)) private _refereeRewardByQuiz;  // quizId => referee => amount
+    mapping(uint256 => uint256) public referralFundedByQuiz;
+    mapping(uint256 => mapping(address => uint256)) public paidTokenAmount;
+    mapping(uint256 => mapping(address => address)) public paidWithToken;
+    mapping(uint256 => address[]) private _quizTokens;
+    mapping(uint256 => mapping(address => uint256)) private _tokenBalance;
+    mapping(uint256 => mapping(address => uint64)) private _winnerIndex;
+    mapping(uint256 => mapping(address => uint128)) private _winnerClaimedUnits;
+
+    event QuizCreated(
+        uint256 indexed quizId,
+        address indexed creator,
+        address indexed token,
+        uint96 entryFee,
+        uint48 start,
+        uint48 commitDeadline,
+        uint48 revealDeadline,
+        uint48 claimDeadline,
+        bytes32 solutionCommit
+    );
+    event AnswerCommitted(uint256 indexed quizId, address indexed participant, bytes32 commitment);
+    event SolutionRevealed(uint256 indexed quizId, bytes32 solutionPlainHash);
+    event AnswerRevealed(uint256 indexed quizId, address indexed participant, bool isWinner);
+    event Claimed(uint256 indexed quizId, address indexed participant, uint256 amount);
+    event Refunded(uint256 indexed quizId, address indexed participant, uint256 amount);
+    event FundsSwept(uint256 indexed quizId, address indexed to, uint256 amount);
+    event TokenAcceptanceSet(address indexed token, bool accepted, uint256 minEntry);
+    event AdminFeeSet(address indexed recipient, uint96 bps);
+    event MaxWinnersSet(uint96 bps);
+    event ReferralConfigSet(uint96 totalBps, uint96 referrerShareBps);
+    event ReferralSet(address indexed player, address indexed referrer);
+    event ReferralRewardRecorded(
+        uint256 indexed quizId,
+        address indexed token,
+        address indexed referrer,
+        address referee,
+        uint256 referrerAmount,
+        uint256 refereeAmount
+    );
+    event ReferralRewardClaimed(address indexed account, address indexed token, uint256 amount, address to);
+    event Registered(uint256 indexed quizId, address indexed participant, uint256 amount);
+    event AdminFeeCharged(uint256 indexed quizId, uint256 feeUnits, uint256 referralHoldbackUnits, uint256 adminNetUnits);
+
+    // ---------------------
+    // Initializer / Upgrade
+    // ---------------------
+
+    constructor() {
+        _disableInitializers();
+    }
+
+    function initialize(address _adminRecipient, uint96 _adminFeeBps) public initializer {
+        require(_adminRecipient != address(0), "fee recipient");
+        require(_adminFeeBps <= 10000, "fee too high");
+        __UUPSUpgradeable_init();
+        __Ownable_init(_msgSender());
+        __Pausable_init();
+        __ReentrancyGuard_init();
+        adminRecipient = _adminRecipient;
+        adminFeeBps = _adminFeeBps;
+        maxWinnersBps = 2000; // default 20%
+        referralBps = 300; // 3% of entry
+        referrerShareBps = 300; // default 100% to referrer
+        require(_adminFeeBps >= referralBps, "ref>fee init");
+    }
+
+    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+
+    // ------
+    // Admin
+    // ------
+
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
+    }
+
+    function setAcceptedToken(address token, bool accepted, uint256 minEntry) external onlyOwner {
+        require(token != address(0), "token");
+        acceptedTokens[token] = accepted;
+        minEntryByToken[token] = minEntry;
+        if (accepted) {
+            uint8 dec = uint8(IERC20Metadata(token).decimals());
+            require(dec >= BASE_DECIMALS && dec <= 36, "decimals");
+            tokenDecimals[token] = dec;
+        }
+        // Keep tokenDecimals intact when disabling to allow existing balances to be claimed
+        emit TokenAcceptanceSet(token, accepted, minEntry);
+    }
+
+    function setAdminFee(address recipient, uint96 bps) external onlyOwner {
+        require(recipient != address(0), "recipient");
+        require(bps <= 10000, "bps");
+        require(referralBps <= bps, "ref>fee");
+        adminRecipient = recipient;
+        adminFeeBps = bps;
+        emit AdminFeeSet(recipient, bps);
+    }
+
+    function setMaxWinnersBps(uint96 bps) external onlyOwner {
+        require(bps > 0 && bps <= 10000, "bps");
+        maxWinnersBps = bps;
+        emit MaxWinnersSet(bps);
+    }
+
+    function setReferralConfig(uint96 totalBps, uint96 _referrerShareBps) external onlyOwner {
+        require(totalBps <= adminFeeBps, "ref > fee");
+        require(_referrerShareBps <= totalBps, "share");
+        referralBps = totalBps;
+        referrerShareBps = _referrerShareBps;
+        emit ReferralConfigSet(totalBps, _referrerShareBps);
+    }
+
+    // ------
+    // Create
+    // ------
+
+    function createQuiz(
+        address token,
+        uint96 entryFee,
+        uint48 start,
+        uint48 commitDeadline,
+        uint48 revealDeadline,
+        uint48 claimDeadline,
+        bytes32 solutionCommit
+    ) external whenNotPaused returns (uint256 quizId) {
+        require(acceptedTokens[token], "token not accepted");
+        require(entryFee >= minEntryByToken[token] && entryFee > 0, "entry");
+        uint48 nowTs = uint48(block.timestamp);
+        uint8 tokenDec = tokenDecimals[token];
+        if (start == 0) {
+            start = nowTs + REGISTER_CUTOFF;
+        }
+        require(start >= nowTs + REGISTER_CUTOFF, "start soon");
+        require(commitDeadline > start, "commit time");
+        require(revealDeadline > commitDeadline, "reveal time");
+        require(claimDeadline > revealDeadline, "claim time");
+        require(solutionCommit != bytes32(0), "solution commit");
+
+        quizId = ++quizCount;
+        Quiz storage q = quizzes[quizId];
+        q.creator = _msgSender();
+        q.token = token;
+        q.adminRecipient = adminRecipient;
+        q.entryFee = uint96(_toUnits(entryFee, tokenDec, BASE_DECIMALS));
+        q.adminFeeBps = adminFeeBps;
+        q.maxWinnersBps = maxWinnersBps;
+        q.baseDecimals = BASE_DECIMALS;
+        q.start = start;
+        q.commitDeadline = commitDeadline;
+        q.revealDeadline = revealDeadline;
+        q.claimDeadline = claimDeadline;
+        q.solutionCommit = solutionCommit;
+
+        emit QuizCreated(quizId, _msgSender(), token, entryFee, start, commitDeadline, revealDeadline, claimDeadline, solutionCommit);
+    }
+
+    // --------
+    // Registration (prepay) before start - REGISTER_CUTOFF
+    // --------
+
+    function register(uint256 quizId) public nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        _register(q, quizId, _msgSender(), address(0), q.token);
+    }
+
+    function registerWithToken(uint256 quizId, address paymentToken) external nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        _register(q, quizId, _msgSender(), address(0), paymentToken);
+    }
+
+    function registerWithReferrer(uint256 quizId, address referrer) external nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        _register(q, quizId, _msgSender(), referrer, q.token);
+    }
+
+    function registerWithTokenAndReferrer(uint256 quizId, address paymentToken, address referrer)
+        external
+        nonReentrant
+        whenNotPaused
+    {
+        Quiz storage q = quizzes[quizId];
+        _register(q, quizId, _msgSender(), referrer, paymentToken);
+    }
+
+    function registerWithPermit(
+        uint256 quizId,
+        uint256 permitDeadline,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) public nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        IERC20Permit(q.token).permit(_msgSender(), address(this), _fromUnits(q.entryFee, tokenDecimals[q.token], q.baseDecimals), permitDeadline, v, r, s);
+        _register(q, quizId, _msgSender(), address(0), q.token);
+    }
+
+    function registerWithPermitAndReferrer(
+        uint256 quizId,
+        uint256 permitDeadline,
+        uint8 v,
+        bytes32 r,
+        bytes32 s,
+        address referrer
+    ) external nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        IERC20Permit(q.token).permit(_msgSender(), address(this), _fromUnits(q.entryFee, tokenDecimals[q.token], q.baseDecimals), permitDeadline, v, r, s);
+        _register(q, quizId, _msgSender(), referrer, q.token);
+    }
+
+    // --------
+    // Commit (requires prior registration)
+    // --------
+
+    function commitAnswer(uint256 quizId, bytes32 commitment) public nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        _commitAnswerCore(q, quizId, commitment);
+    }
+
+    function commitAnswerWithPermit(
+        uint256 quizId,
+        bytes32 commitment,
+        uint256 permitDeadline,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) external nonReentrant whenNotPaused {
+        // Backwards compatibility: if not registered yet, register via permit, then commit
+        Quiz storage q = quizzes[quizId];
+        if (paidAmount[quizId][_msgSender()] == 0) {
+            uint256 permitAmount = _fromUnits(q.entryFee, tokenDecimals[q.token], q.baseDecimals);
+            IERC20Permit(q.token).permit(_msgSender(), address(this), permitAmount, permitDeadline, v, r, s);
+            _register(q, quizId, _msgSender(), address(0), q.token);
+        }
+        _commitAnswerCore(q, quizId, commitment);
+    }
+
+    function _commitAnswerCore(Quiz storage q, uint256 quizId, bytes32 commitment) internal {
+        require(q.creator != address(0), "quiz");
+        uint256 ts = block.timestamp;
+        require(ts >= q.start && ts <= q.commitDeadline, "commit closed");
+        require(!hasCommitted[quizId][_msgSender()], "committed");
+        require(commitment != bytes32(0), "commitment");
+        require(paidAmount[quizId][_msgSender()] == q.entryFee, "not registered");
+
+        hasCommitted[quizId][_msgSender()] = true;
+        commitments[quizId][_msgSender()] = commitment;
+        emit AnswerCommitted(quizId, _msgSender(), commitment);
+    }
+
+    function _handleReferralAccrual(Quiz storage q, uint256 quizId, address account, address paymentToken) internal {
+        if (referralBps == 0) return;
+        address ref = referrerOf[account];
+        if (ref == address(0)) return;
+
+        uint256 totalReward = (uint256(q.entryFee) * uint256(referralBps)) / 10000;
+        if (totalReward == 0) return;
+
+        uint256 referrerPortion = (totalReward * uint256(referrerShareBps)) / uint256(referralBps);
+        uint256 refereePortion = totalReward - referrerPortion;
+
+        if (referrerPortion > 0) {
+            _referrerRewardByQuiz[quizId][ref] += referrerPortion;
+            _referrerRewardFromReferee[quizId][account] += referrerPortion;
+        }
+        if (refereePortion > 0) {
+            _refereeRewardByQuiz[quizId][account] += refereePortion;
+        }
+        q.referralAccrued += uint128(totalReward);
+
+        emit ReferralRewardRecorded(quizId, paymentToken, ref, account, referrerPortion, refereePortion);
+    }
+
+    function _register(
+        Quiz storage q,
+        uint256 quizId,
+        address account,
+        address potentialReferrer,
+        address paymentToken
+    ) internal {
+        require(q.creator != address(0), "quiz");
+        require(paymentToken != address(0), "token");
+        require(acceptedTokens[paymentToken], "token not accepted");
+        require(block.timestamp + REGISTER_CUTOFF <= uint256(q.start), "cutoff");
+        require(paidAmount[quizId][account] == 0, "registered");
+
+        uint8 tokenDec = tokenDecimals[paymentToken];
+
+        uint256 tokenAmount = _fromUnits(q.entryFee, tokenDec, q.baseDecimals);
+        require(tokenAmount >= minEntryByToken[paymentToken], "min entry (token)");
+        IERC20 token = IERC20(paymentToken);
+        uint256 balBefore = token.balanceOf(address(this));
+        token.safeTransferFrom(account, address(this), tokenAmount);
+        uint256 balAfter = token.balanceOf(address(this));
+        uint256 delta = balAfter - balBefore;
+        require(delta == tokenAmount, "fee-on-transfer");
+
+        paidAmount[quizId][account] = q.entryFee;
+        paidTokenAmount[quizId][account] = delta;
+        paidWithToken[quizId][account] = paymentToken;
+
+        q.totalCommitted += uint128(q.entryFee);
+        q.registeredCount += 1;
+        emit Registered(quizId, account, q.entryFee);
+
+        _tokenBalance[quizId][paymentToken] += delta;
+        _addQuizToken(quizId, paymentToken);
+
+        if (!hasParticipated[account]) {
+            hasParticipated[account] = true;
+        }
+
+        _assignReferrer(account, potentialReferrer);
+        _handleReferralAccrual(q, quizId, account, paymentToken);
+    }
+
+    function _assignReferrer(address player, address potentialReferrer) internal {
+        if (potentialReferrer == address(0) || referrerOf[player] != address(0)) {
+            return;
+        }
+        require(potentialReferrer != player, "self ref");
+        require(hasParticipated[potentialReferrer], "inactive ref");
+        referrerOf[player] = potentialReferrer;
+        emit ReferralSet(player, potentialReferrer);
+    }
+
+    function _maxEligibleWinners(Quiz storage q) internal view returns (uint64) {
+        uint64 registrants = q.registeredCount;
+        if (registrants == 0) {
+            return 0;
+        }
+        uint256 raw = (uint256(registrants) * uint256(q.maxWinnersBps)) / 10000;
+        if (raw == 0) {
+            raw = 1;
+        }
+        if (raw > type(uint64).max) {
+            raw = type(uint64).max;
+        }
+        return uint64(raw);
+    }
+
+    // --------
+    // Reveal
+    // --------
+
+    function revealSolution(uint256 quizId, string calldata solution, bytes32 salt) external whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        require(_msgSender() == q.creator || _msgSender() == owner(), "not creator");
+        require(block.timestamp > q.commitDeadline && block.timestamp <= q.revealDeadline, "time");
+        require(!q.solutionRevealed, "revealed");
+        bytes32 computed = keccak256(abi.encodePacked(solution, salt));
+        require(computed == q.solutionCommit, "bad reveal");
+        q.solutionPlainHash = keccak256(abi.encodePacked(solution));
+        q.solutionRevealed = true;
+        emit SolutionRevealed(quizId, q.solutionPlainHash);
+    }
+
+    function revealAnswer(uint256 quizId, string calldata answer, bytes32 salt) external whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        require(q.solutionRevealed, "no solution");
+        require(block.timestamp > q.commitDeadline && block.timestamp <= q.revealDeadline, "time");
+        require(hasCommitted[quizId][_msgSender()], "no commit");
+        require(!hasRevealed[quizId][_msgSender()], "revealed");
+        bytes32 commitCheck = keccak256(abi.encodePacked(answer, salt));
+        require(commitCheck == commitments[quizId][_msgSender()], "bad reveal");
+
+        hasRevealed[quizId][_msgSender()] = true;
+        bytes32 plain = keccak256(abi.encodePacked(answer));
+        answerPlainHash[quizId][_msgSender()] = plain;
+        bool win = (plain == q.solutionPlainHash);
+        if (win) {
+            uint64 eligible = _maxEligibleWinners(q);
+            if (q.winnersCount < eligible) {
+                isWinner[quizId][_msgSender()] = true;
+                q.winnersCount += 1;
+            } else {
+                win = false;
+            }
+        }
+        emit AnswerRevealed(quizId, _msgSender(), win);
+    }
+
+    // -------
+    // Claim
+    // -------
+
+    function claim(uint256 quizId, address payoutToken, address to) external nonReentrant whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        require(q.solutionRevealed, "no solution");
+        require(block.timestamp > q.revealDeadline && block.timestamp <= q.claimDeadline, "time");
+        require(isWinner[quizId][_msgSender()], "not winner");
+
+        _chargeAdminFeeIfNeeded(quizId, q);
+
+        uint256 netPool = uint256(q.totalCommitted) - uint256(q.adminFeeAmount);
+        uint256 winners = uint256(q.winnersCount);
+        require(winners > 0, "no winners");
+        uint64 index = _winnerIndex[quizId][_msgSender()];
+        if (index == 0) {
+            q.claimedCount += 1;
+            index = uint64(q.claimedCount);
+            _winnerIndex[quizId][_msgSender()] = index;
+        }
+
+        uint256 baseShare = netPool / winners;
+        uint256 remainder = netPool % winners;
+        uint256 totalShare = baseShare + (index <= remainder ? 1 : 0);
+
+        uint256 perWinnerCap = uint256(q.entryFee) * 3;
+        if (totalShare > perWinnerCap) {
+            totalShare = perWinnerCap;
+        }
+
+        uint256 alreadyClaimed = _winnerClaimedUnits[quizId][_msgSender()];
+        require(alreadyClaimed < totalShare, "claimed");
+        uint256 remainingShare = totalShare - alreadyClaimed;
+
+        require(payoutToken != address(0), "token");
+        uint8 payoutDec = tokenDecimals[payoutToken];
+        require(payoutDec > 0, "invalid token");
+        uint256 availableUnits = _toUnits(_tokenBalance[quizId][payoutToken], payoutDec, q.baseDecimals);
+        require(availableUnits > 0, "insufficient token");
+        uint256 payoutUnits = remainingShare <= availableUnits ? remainingShare : availableUnits;
+        uint256 payoutAmount = _fromUnits(payoutUnits, payoutDec, q.baseDecimals);
+        require(payoutAmount > 0, "insufficient token");
+
+        _tokenBalance[quizId][payoutToken] -= payoutAmount;
+        _winnerClaimedUnits[quizId][_msgSender()] = uint128(alreadyClaimed + payoutUnits);
+        q.claimedOut += uint128(payoutUnits);
+        if (_winnerClaimedUnits[quizId][_msgSender()] == totalShare) {
+            hasClaimed[quizId][_msgSender()] = true;
+        }
+
+        address receiver = to == address(0) ? _msgSender() : to;
+        IERC20(payoutToken).safeTransfer(receiver, payoutAmount);
+        emit Claimed(quizId, _msgSender(), payoutAmount);
+    }
+
+    function _chargeAdminFeeIfNeeded(uint256 quizId, Quiz storage q) internal {
+        if (!q.adminFeeCharged) {
+            uint128 fee = uint128((uint256(q.totalCommitted) * uint256(q.adminFeeBps)) / 10000);
+            q.adminFeeAmount = fee;
+            q.adminFeeCharged = true;
+            uint128 referralHoldback = q.referralAccrued;
+            if (referralHoldback > fee) {
+                referralHoldback = fee;
+            }
+            if (referralHoldback > 0) {
+                referralFundedByQuiz[quizId] = referralHoldback;
+            }
+            uint128 adminNet = fee - referralHoldback;
+
+            if (adminNet > 0 && q.adminRecipient != address(0)) {
+                uint256 tokensLen = _quizTokens[quizId].length;
+                uint256 distributedUnits;
+                uint8 baseDec = q.baseDecimals;  // Cache
+                uint256 totalCommitted = q.totalCommitted;  // Cache
+                for (uint256 i = 0; i < tokensLen; ) {
+                    address t = _quizTokens[quizId][i];
+                    uint256 balance = _tokenBalance[quizId][t];
+                    if (balance != 0) {
+                        uint8 dec = tokenDecimals[t];
+                        uint256 tokenUnits = _toUnits(balance, dec, baseDec);
+                        uint256 payUnits = (tokenUnits * adminNet) / totalCommitted;
+                        if (payUnits != 0) {
+                            if (i + 1 == tokensLen && distributedUnits + payUnits < adminNet) {
+                                payUnits = adminNet - distributedUnits;
+                            }
+                            uint256 payAmount = _fromUnits(payUnits, dec, baseDec);
+                            if (payAmount > 0) {
+                                distributedUnits += payUnits;
+                                _tokenBalance[quizId][t] -= payAmount;
+                                IERC20(t).safeTransfer(q.adminRecipient, payAmount);
+                            }
+                        }
+                    }
+                    unchecked { ++i; }
+                }
+            }
+            emit AdminFeeCharged(quizId, fee, referralHoldback, adminNet);
+        }
+    }
+
+    function _rollbackReferralRewards(Quiz storage q, uint256 quizId, address account) internal {
+        address ref = referrerOf[account];
+        uint256 referrerAmount = ref == address(0) ? 0 : _referrerRewardFromReferee[quizId][account];
+        if (referrerAmount > 0) {
+            _referrerRewardByQuiz[quizId][ref] -= referrerAmount;
+            _referrerRewardFromReferee[quizId][account] = 0;
+            if (q.referralAccrued >= referrerAmount) {
+                q.referralAccrued -= uint128(referrerAmount);
+            } else {
+                q.referralAccrued = 0;
+            }
+            if (referralFundedByQuiz[quizId] >= referrerAmount) {
+                referralFundedByQuiz[quizId] -= referrerAmount;
+            }
+        }
+
+        uint256 refereeAmount = _refereeRewardByQuiz[quizId][account];
+        if (refereeAmount > 0) {
+            _refereeRewardByQuiz[quizId][account] = 0;
+            if (q.referralAccrued >= refereeAmount) {
+                q.referralAccrued -= uint128(refereeAmount);
+            } else {
+                q.referralAccrued = 0;
+            }
+            if (referralFundedByQuiz[quizId] >= refereeAmount) {
+                referralFundedByQuiz[quizId] -= refereeAmount;
+            }
+        }
+    }
+
+    // -------
+    // Refund
+    // -------
+
+    function refund(uint256 quizId, address to) external nonReentrant {
+        Quiz storage q = quizzes[quizId];
+        require(!q.solutionRevealed && block.timestamp > q.revealDeadline, "not refundable");
+        require(!refunded[quizId][_msgSender()], "refunded");
+        uint256 amountUnits = paidAmount[quizId][_msgSender()];
+        require(amountUnits > 0, "amount");
+        _rollbackReferralRewards(q, quizId, _msgSender());
+        refunded[quizId][_msgSender()] = true;
+        // reduce the pool accounting
+        q.totalCommitted -= uint128(amountUnits);
+        address payToken = paidWithToken[quizId][_msgSender()];
+        uint256 tokenAmount = paidTokenAmount[quizId][_msgSender()];
+        paidWithToken[quizId][_msgSender()] = address(0);
+        paidTokenAmount[quizId][_msgSender()] = 0;
+        paidAmount[quizId][_msgSender()] = 0;
+        if (tokenAmount > 0) {
+            _tokenBalance[quizId][payToken] -= tokenAmount;
+            address receiver = to == address(0) ? _msgSender() : to;
+            IERC20(payToken).safeTransfer(receiver, tokenAmount);
+            emit Refunded(quizId, _msgSender(), tokenAmount);
+        }
+    }
+
+    // -------
+    // Sweep
+    // -------
+
+    function sweepUnclaimed(uint256 quizId, address to) external nonReentrant {
+        Quiz storage q = quizzes[quizId];
+        require(_msgSender() == q.creator || _msgSender() == owner(), "not creator");
+        require(block.timestamp > q.claimDeadline, "not ended");
+        require(q.solutionRevealed, "no solution");
+
+        _chargeAdminFeeIfNeeded(quizId, q);
+
+        // CRITICAL: Do not sweep while referral liabilities remain
+        require(referralFundedByQuiz[quizId] == 0, "referrals outstanding");
+
+        uint256 leftoverUnits = uint256(q.totalCommitted) - uint256(q.adminFeeAmount) - uint256(q.claimedOut);
+        require(leftoverUnits > 0, "nothing");
+        address receiver = to == address(0) ? q.adminRecipient : to;
+        uint256 tokensLen = _quizTokens[quizId].length;
+        uint256 sweptUnits;
+        for (uint256 i = 0; i < tokensLen; ) {
+            address t = _quizTokens[quizId][i];
+            uint256 balance = _tokenBalance[quizId][t];
+            if (balance != 0) {
+                _tokenBalance[quizId][t] = 0;
+                sweptUnits += _toUnits(balance, tokenDecimals[t], q.baseDecimals);
+                IERC20(t).safeTransfer(receiver, balance);
+            }
+            unchecked { ++i; }
+        }
+        q.claimedOut += uint128(sweptUnits);
+        emit FundsSwept(quizId, receiver, sweptUnits);
+    }
+
+    uint256 public constant MAX_REFERRAL_CLAIMS = 32;
+
+    function claimReferralRewards(uint256[] calldata quizIds, address payoutToken, address to) external nonReentrant {
+        uint256 len = quizIds.length;
+        require(len > 0 && len <= MAX_REFERRAL_CLAIMS, "ids");
+        require(payoutToken != address(0), "token");
+        uint8 payoutDec = tokenDecimals[payoutToken];
+        require(payoutDec > 0, "invalid token");
+        uint256 totalPayout;
+
+        for (uint256 i = 0; i < len; ) {
+            uint256 quizId = quizIds[i];
+            Quiz storage q = quizzes[quizId];
+            require(q.creator != address(0), "quiz");
+            require(block.timestamp > q.claimDeadline, "quiz active");
+            _chargeAdminFeeIfNeeded(quizId, q);
+
+            uint256 refAmount = _referrerRewardByQuiz[quizId][_msgSender()];
+            uint256 refereeAmount = _refereeRewardByQuiz[quizId][_msgSender()];
+
+            uint256 due = refAmount + refereeAmount;
+            if (due != 0) {
+                require(referralFundedByQuiz[quizId] >= due, "unfunded");
+                referralFundedByQuiz[quizId] -= due;
+                if (refAmount > 0) {
+                    _referrerRewardByQuiz[quizId][_msgSender()] = 0;
+                }
+                if (refereeAmount > 0) {
+                    _refereeRewardByQuiz[quizId][_msgSender()] = 0;
+                }
+
+                uint256 payoutAmount = _fromUnits(due, payoutDec, q.baseDecimals);
+                require(_tokenBalance[quizId][payoutToken] >= payoutAmount, "insufficient token");
+                _tokenBalance[quizId][payoutToken] -= payoutAmount;
+                totalPayout += payoutAmount;
+            }
+            unchecked { ++i; }
+        }
+
+        require(totalPayout > 0, "nothing");
+        address receiver = to == address(0) ? _msgSender() : to;
+        IERC20(payoutToken).safeTransfer(receiver, totalPayout);
+        emit ReferralRewardClaimed(_msgSender(), payoutToken, totalPayout, receiver);
+    }
+
+    function claimReferralRewardsAuto(uint256[] calldata quizIds, address to) external nonReentrant {
+        uint256 len = quizIds.length;
+        require(len > 0 && len <= MAX_REFERRAL_CLAIMS, "ids");
+        address receiver = to == address(0) ? _msgSender() : to;
+
+        for (uint256 i = 0; i < len; ) {
+            uint256 quizId = quizIds[i];
+            Quiz storage q = quizzes[quizId];
+            require(q.creator != address(0), "quiz");
+            require(block.timestamp > q.claimDeadline, "quiz active");
+            _chargeAdminFeeIfNeeded(quizId, q);
+
+            uint256 refAmount = _referrerRewardByQuiz[quizId][_msgSender()];
+            uint256 refereeAmount = _refereeRewardByQuiz[quizId][_msgSender()];
+            uint256 dueUnits = refAmount + refereeAmount;
+
+            if (dueUnits != 0) {
+                require(referralFundedByQuiz[quizId] >= dueUnits, "unfunded");
+                referralFundedByQuiz[quizId] -= dueUnits;
+                if (refAmount > 0) {
+                    _referrerRewardByQuiz[quizId][_msgSender()] = 0;
+                }
+                if (refereeAmount > 0) {
+                    _refereeRewardByQuiz[quizId][_msgSender()] = 0;
+                }
+
+                // Pay proportionally from all available tokens
+                address[] storage tokens = _quizTokens[quizId];
+                uint256 tokensLen = tokens.length;
+                uint256 distributedUnits;
+                uint8 baseDec = q.baseDecimals;
+
+                for (uint256 j = 0; j < tokensLen; ) {
+                    address t = tokens[j];
+                    uint256 balance = _tokenBalance[quizId][t];
+                    if (balance != 0) {
+                        uint8 dec = tokenDecimals[t];
+                        uint256 tokenUnits = _toUnits(balance, dec, baseDec);
+                        uint256 payUnits = (tokenUnits * dueUnits) / uint256(q.totalCommitted);
+                        
+                        if (payUnits != 0) {
+                            // On last token, pay remainder
+                            if (j + 1 == tokensLen && distributedUnits + payUnits < dueUnits) {
+                                payUnits = dueUnits - distributedUnits;
+                            }
+                            uint256 payAmount = _fromUnits(payUnits, dec, baseDec);
+                            if (payAmount > 0 && _tokenBalance[quizId][t] >= payAmount) {
+                                distributedUnits += payUnits;
+                                _tokenBalance[quizId][t] -= payAmount;
+                                IERC20(t).safeTransfer(receiver, payAmount);
+                                emit ReferralRewardClaimed(_msgSender(), t, payAmount, receiver);
+                            }
+                        }
+                    }
+                    unchecked { ++j; }
+                }
+                require(distributedUnits > 0, "no tokens available");
+            }
+            unchecked { ++i; }
+        }
+    }
+
+    // -------
+    // Views
+    // -------
+
+    function commitmentOf(string memory answer, bytes32 salt) external pure returns (bytes32) {
+        return keccak256(abi.encodePacked(answer, salt));
+    }
+
+    function answerHashOf(string memory answer) external pure returns (bytes32) {
+        return keccak256(abi.encodePacked(answer));
+    }
+
+    function referralRewards(uint256 quizId, address account) external view returns (uint256 asReferrer, uint256 asReferee) {
+        asReferrer = _referrerRewardByQuiz[quizId][account];
+        asReferee = _refereeRewardByQuiz[quizId][account];
+    }
+
+    function claimable(uint256 quizId, address account) external view returns (uint256) {
+        Quiz storage q = quizzes[quizId];
+        if (!q.solutionRevealed) return 0;
+        if (block.timestamp <= q.revealDeadline || block.timestamp > q.claimDeadline) return 0;
+        if (!isWinner[quizId][account]) return 0;
+        uint256 fee = q.adminFeeCharged
+            ? q.adminFeeAmount
+            : (uint256(q.totalCommitted) * uint256(q.adminFeeBps)) / 10000;
+        uint256 netPool = uint256(q.totalCommitted) - fee;
+        uint256 winners = uint256(q.winnersCount);
+        if (winners == 0) return 0;
+
+        uint64 index = _winnerIndex[quizId][account];
+        if (index == 0) {
+            index = uint64(uint256(q.claimedCount) + 1);
+        }
+
+        uint256 baseShare = netPool / winners;
+        uint256 remainder = netPool % winners;
+        uint256 totalShare = baseShare + (index <= remainder ? 1 : 0);
+        uint256 perWinnerCap = uint256(q.entryFee) * 3;
+        if (totalShare > perWinnerCap) {
+            totalShare = perWinnerCap;
+        }
+
+        uint256 alreadyClaimed = _winnerClaimedUnits[quizId][account];
+        if (alreadyClaimed >= totalShare) {
+            return 0;
+        }
+        return totalShare - alreadyClaimed;
+    }
+
+    function windows(uint256 quizId) external view returns (uint48 start, uint48 commitDeadline, uint48 revealDeadline, uint48 claimDeadline) {
+        Quiz storage q = quizzes[quizId];
+        return (q.start, q.commitDeadline, q.revealDeadline, q.claimDeadline);
+    }
+
+    function quizTokens(uint256 quizId) external view returns (address[] memory) {
+        return _quizTokens[quizId];
+    }
+
+    function poolBalanceOf(uint256 quizId, address token) external view returns (uint256 rawBalance, uint256 baseUnits) {
+        rawBalance = _tokenBalance[quizId][token];
+        uint8 dec = tokenDecimals[token];
+        baseUnits = (dec == 0) ? 0 : _toUnits(rawBalance, dec, quizzes[quizId].baseDecimals);
+    }
+
+    function userPaymentDetails(uint256 quizId, address account)
+        external view returns (address token, uint256 rawAmount, uint256 baseUnits)
+    {
+        token = paidWithToken[quizId][account];
+        rawAmount = paidTokenAmount[quizId][account];
+        baseUnits = paidAmount[quizId][account];
+    }
+
+    function economics(uint256 quizId)
+        external view returns (uint256 totalUnits, uint256 feeUnits, uint256 referralUnits, uint256 netPoolUnits)
+    {
+        Quiz storage q = quizzes[quizId];
+        uint256 fee = q.adminFeeCharged ? q.adminFeeAmount : (uint256(q.totalCommitted) * q.adminFeeBps) / 10000;
+        uint256 referralUnits = q.referralAccrued;
+        return (q.totalCommitted, fee, referralUnits, uint256(q.totalCommitted) - fee);
+    }
+
+    function _addQuizToken(uint256 quizId, address token) internal {
+        address[] storage list = _quizTokens[quizId];
+        for (uint256 i = 0; i < list.length; ) {
+            if (list[i] == token) {
+                return;
+            }
+            unchecked { ++i; }
+        }
+        require(list.length < MAX_TOKENS_PER_QUIZ, "token cap");
+        list.push(token);
+    }
+
+    function _toUnits(uint256 amount, uint8 tokenDec, uint8 baseDec) internal pure returns (uint256) {
+        if (tokenDec == baseDec) {
+            return amount;
+        } else if (tokenDec > baseDec) {
+            return amount / (10 ** (tokenDec - baseDec));
+        } else {
+            return amount * (10 ** (baseDec - tokenDec));
+        }
+    }
+
+    function _fromUnits(uint256 amountUnits, uint8 tokenDec, uint8 baseDec) internal pure returns (uint256) {
+        if (tokenDec == baseDec) {
+            return amountUnits;
+        } else if (tokenDec > baseDec) {
+            return amountUnits * (10 ** (tokenDec - baseDec));
+        } else {
+            return amountUnits / (10 ** (baseDec - tokenDec));
+        }
+    }
+
+    uint256[43] private __gap;
+}
