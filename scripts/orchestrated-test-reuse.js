@@ -233,13 +233,27 @@ async function main() {
   
   console.log(`\n   ✅ All answers committed!`);
   
-  // Wait for commit deadline
+  // Wait for commit deadline - ROBUST METHOD
   console.log(`\n\n⏳ Waiting for Commit Deadline...`);
   await waitUntil(commitDeadline);
-  // Add delay to ensure block.timestamp > commitDeadline (blockchain needs time)
-  console.log(`   ⏳ Waiting 15 seconds for blockchain confirmation...`);
-  await new Promise(resolve => setTimeout(resolve, 15000));
-  console.log(`   ✅ Commit phase ended!`);
+  
+  // Wait until blockchain timestamp exceeds commit deadline
+  console.log(`   ⏳ Checking blockchain timestamp...`);
+  let blockTimestamp = 0;
+  let attempts = 0;
+  while (blockTimestamp <= commitDeadline && attempts < 30) {
+    const block = await ethers.provider.getBlock('latest');
+    blockTimestamp = Number(block.timestamp);
+    
+    if (blockTimestamp <= commitDeadline) {
+      const secondsToWait = (commitDeadline - blockTimestamp) + 5; // +5s buffer
+      console.log(`   ⏳ Blockchain at ${blockTimestamp}, need ${commitDeadline}. Waiting ${secondsToWait}s...`);
+      await new Promise(resolve => setTimeout(resolve, secondsToWait * 1000));
+    }
+    attempts++;
+  }
+  
+  console.log(`   ✅ Commit phase ended! (blockchain: ${blockTimestamp}, deadline: ${commitDeadline})`);
   
   // Admin reveals solution first
   console.log(`\n\n🔓 Admin Revealing Solution`);

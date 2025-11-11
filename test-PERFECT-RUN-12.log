@@ -1,0 +1,47 @@
+
+🎮 ORCHESTRATED TESTNET SIMULATION (Reuses Wallets)
+============================================================
+
+👤 Admin: 0x3FF441B3542fd19aC0d9f5F919B2B2b18050e26a
+
+📋 Contract: 0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd
+💰 Test USDT: 0x5976EFa5Bec250546093b30f122ef1F2e6B69d53
+📁 Loading existing wallets...
+   ✅ Loaded 10 wallets
+
+📋 Players:
+   1. 0x64E710c4... (EXPERT)
+   2. 0xdcF54B50... (GOOD)
+   3. 0x303289Ba... (GOOD)
+   4. 0x91411147... (AVERAGE)
+   5. 0x952AB2fd... (AVERAGE)
+   6. 0x381F1CEb... (AVERAGE)
+   7. 0x70662981... (AVERAGE)
+   8. 0xBEB84DE6... (POOR)
+   9. 0xb93b148e... (POOR)
+   10. 0x74576BB2... (RANDOM)
+
+
+📚 Creating Quiz with 10 Questions
+------------------------------------------------------------
+   Entry Fee: 1 USDT
+   Questions: 10
+   Start: 5:57:29 PM
+
+   ✅ Quiz created! ID: 13
+
+
+🎫 Registering 10 Players
+------------------------------------------------------------
+   ✅ 1/10 - 0x64E710c4... registered
+   ✅ 2/10 - 0xdcF54B50... registered
+   ✅ 3/10 - 0x303289Ba... registered
+   ✅ 4/10 - 0x91411147... registered
+   ✅ 5/10 - 0x952AB2fd... registered
+HeadersTimeoutError: Headers Timeout Error
+    at Timeout.onParserTimeout [as callback] (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/undici/lib/client.js:1048:28)
+    at Timeout.onTimeout [as _onTimeout] (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/undici/lib/timers.js:20:13)
+    at listOnTimeout (node:internal/timers:588:17)
+    at processTimers (node:internal/timers:523:7) {
+  code: 'UND_ERR_HEADERS_TIMEOUT'
+}

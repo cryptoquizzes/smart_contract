@@ -35,8 +35,23 @@ async function main() {
     const secondsLeft = revealDeadline - now;
     console.log(`\n⏳ Waiting ${secondsLeft}s for reveal deadline...`);
     await waitUntil(revealDeadline);
-    await new Promise(resolve => setTimeout(resolve, 3000)); // Extra 3s buffer
-    console.log(`✅ Reveal deadline passed!`);
+    
+    // Wait for blockchain timestamp to exceed reveal deadline
+    console.log(`   ⏳ Checking blockchain timestamp...`);
+    let blockTimestamp = 0;
+    let attempts = 0;
+    while (blockTimestamp <= revealDeadline && attempts < 30) {
+      const block = await ethers.provider.getBlock('latest');
+      blockTimestamp = Number(block.timestamp);
+      
+      if (blockTimestamp <= revealDeadline) {
+        const secondsToWait = (revealDeadline - blockTimestamp) + 3;
+        console.log(`   ⏳ Blockchain at ${blockTimestamp}, need ${revealDeadline}. Waiting ${secondsToWait}s...`);
+        await new Promise(resolve => setTimeout(resolve, secondsToWait * 1000));
+      }
+      attempts++;
+    }
+    console.log(`✅ Reveal deadline passed! (blockchain: ${blockTimestamp})`);
   }
   
   // Check if already finalized
