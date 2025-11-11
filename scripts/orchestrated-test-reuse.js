@@ -133,11 +133,12 @@ async function main() {
   const claimDeadline = revealDeadline + 3600;   // 1 hour to claim
   
   const questionCommits = QUESTIONS.map((q, i) => {
-    const answer = q.correctAnswer;
+    const answer = q.correctAnswer.toString(); // Convert to string
     const salt = ethers.id(`question${i}salt`);
+    // Contract uses: keccak256(abi.encodePacked(answers[i], salts[i]))
     return ethers.keccak256(
-      ethers.AbiCoder.defaultAbiCoder().encode(
-        ["uint8", "bytes32"],
+      ethers.solidityPacked(
+        ["string", "bytes32"],
         [answer, salt]
       )
     );
@@ -235,6 +236,8 @@ async function main() {
   // Wait for commit deadline
   console.log(`\n\n⏳ Waiting for Commit Deadline...`);
   await waitUntil(commitDeadline);
+  // Add small delay to ensure block.timestamp > commitDeadline
+  await new Promise(resolve => setTimeout(resolve, 3000));
   console.log(`   ✅ Commit phase ended!`);
   
   // Admin reveals solution first
