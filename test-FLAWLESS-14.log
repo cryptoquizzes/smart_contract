@@ -1,0 +1,111 @@
+
+🎮 ORCHESTRATED TESTNET SIMULATION (Reuses Wallets)
+============================================================
+
+👤 Admin: 0x3FF441B3542fd19aC0d9f5F919B2B2b18050e26a
+
+📋 Contract: 0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd
+💰 Test USDT: 0x5976EFa5Bec250546093b30f122ef1F2e6B69d53
+📁 Loading existing wallets...
+   ✅ Loaded 10 wallets
+
+📋 Players:
+   1. 0x64E710c4... (EXPERT)
+   2. 0xdcF54B50... (GOOD)
+   3. 0x303289Ba... (GOOD)
+   4. 0x91411147... (AVERAGE)
+   5. 0x952AB2fd... (AVERAGE)
+   6. 0x381F1CEb... (AVERAGE)
+   7. 0x70662981... (AVERAGE)
+   8. 0xBEB84DE6... (POOR)
+   9. 0xb93b148e... (POOR)
+   10. 0x74576BB2... (RANDOM)
+
+
+📚 Creating Quiz with 10 Questions
+------------------------------------------------------------
+   Entry Fee: 1 USDT
+   Questions: 10
+   Start: 8:12:31 PM
+
+   ✅ Quiz created! ID: 14
+
+
+🎫 Registering 10 Players
+------------------------------------------------------------
+   ✅ 1/10 - 0x64E710c4... registered
+   ✅ 2/10 - 0xdcF54B50... registered
+   ✅ 3/10 - 0x303289Ba... registered
+   ✅ 4/10 - 0x91411147... registered
+   ✅ 5/10 - 0x952AB2fd... registered
+   ✅ 6/10 - 0x381F1CEb... registered
+   ✅ 7/10 - 0x70662981... registered
+   ✅ 8/10 - 0xBEB84DE6... registered
+   ✅ 9/10 - 0xb93b148e... registered
+   ✅ 10/10 - 0x74576BB2... registered
+
+   ✅ All players registered!
+
+
+⏳ Waiting for Quiz to Start...
+------------------------------------------------------------
+   Waiting until 8:12:31 PM...
+   ✅ Quiz started!
+
+
+🎯 Players Committing Answers
+------------------------------------------------------------
+   ✅ 1/10 - 0x64E710c4... (10/10)
+   ✅ 2/10 - 0xdcF54B50... (9/10)
+   ✅ 3/10 - 0x303289Ba... (8/10)
+   ✅ 4/10 - 0x91411147... (5/10)
+   ✅ 5/10 - 0x952AB2fd... (5/10)
+   ✅ 6/10 - 0x381F1CEb... (5/10)
+   ✅ 7/10 - 0x70662981... (5/10)
+   ✅ 8/10 - 0xBEB84DE6... (3/10)
+   ✅ 9/10 - 0xb93b148e... (4/10)
+   ✅ 10/10 - 0x74576BB2... (3/10)
+
+   ✅ All answers committed!
+
+
+⏳ Waiting for Commit Deadline...
+   ⏳ Checking blockchain timestamp...
+   ⏳ Blockchain at 1762888651, need 1762888651. Waiting 5s...
+   ✅ Commit phase ended! (blockchain: 1762888657, deadline: 1762888651)
+
+
+🔓 Admin Revealing Solution
+------------------------------------------------------------
+   ✅ Solution revealed by admin!
+
+
+🔓 Players Revealing Answers
+------------------------------------------------------------
+   ✅ 1/10 - 0x64E710c4... revealed
+   ✅ 2/10 - 0xdcF54B50... revealed
+   ✅ 3/10 - 0x303289Ba... revealed
+   ✅ 4/10 - 0x91411147... revealed
+   ✅ 5/10 - 0x952AB2fd... revealed
+   ✅ 6/10 - 0x381F1CEb... revealed
+   ✅ 7/10 - 0x70662981... revealed
+   ✅ 8/10 - 0xBEB84DE6... revealed
+   ✅ 9/10 - 0xb93b148e... revealed
+   ✅ 10/10 - 0x74576BB2... revealed
+
+   ✅ All answers revealed!
+
+
+🏆 Finalizing Winners
+------------------------------------------------------------
+ProviderError: execution reverted
+    at HttpProvider.request (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/hardhat/src/internal/core/providers/http.ts:116:21)
+    at processTicksAndRejections (node:internal/process/task_queues:105:5)
+    at async HardhatEthersProvider.estimateGas (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/@nomicfoundation/hardhat-ethers/src/internal/hardhat-ethers-provider.ts:246:27)
+    at async /Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/@nomicfoundation/hardhat-ethers/src/signers.ts:335:35
+    at async Promise.all (index 0)
+    at async HardhatEthersSigner._sendUncheckedTransaction (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/@nomicfoundation/hardhat-ethers/src/signers.ts:356:7)
+    at async HardhatEthersSigner.sendTransaction (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/@nomicfoundation/hardhat-ethers/src/signers.ts:181:18)
+    at async send (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/ethers/src.ts/contract/contract.ts:313:20)
+    at async Proxy.finalizeWinners (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/ethers/src.ts/contract/contract.ts:352:16)
+    at async main (/Users/meshachishaya/cryptoquizzes_smart_contract/scripts/orchestrated-test-reuse.js:292:22)

@@ -285,6 +285,28 @@ async function main() {
   
   console.log(`\n   ✅ All answers revealed!`);
   
+  // Wait for reveal deadline - ROBUST METHOD
+  console.log(`\n\n⏳ Waiting for Reveal Deadline...`);
+  await waitUntil(revealDeadline);
+  
+  // Wait until blockchain timestamp exceeds reveal deadline
+  console.log(`   ⏳ Checking blockchain timestamp...`);
+  let revealBlockTimestamp = 0;
+  let revealAttempts = 0;
+  while (revealBlockTimestamp <= revealDeadline && revealAttempts < 30) {
+    const block = await ethers.provider.getBlock('latest');
+    revealBlockTimestamp = Number(block.timestamp);
+    
+    if (revealBlockTimestamp <= revealDeadline) {
+      const secondsToWait = (revealDeadline - revealBlockTimestamp) + 5;
+      console.log(`   ⏳ Blockchain at ${revealBlockTimestamp}, need ${revealDeadline}. Waiting ${secondsToWait}s...`);
+      await new Promise(resolve => setTimeout(resolve, secondsToWait * 1000));
+    }
+    revealAttempts++;
+  }
+  
+  console.log(`   ✅ Reveal phase ended! (blockchain: ${revealBlockTimestamp}, deadline: ${revealDeadline})`);
+  
   // Finalize winners
   console.log(`\n\n🏆 Finalizing Winners`);
   console.log("-".repeat(60));
