@@ -143,7 +143,7 @@ async function main() {
   console.log("-".repeat(60));
   
   const now = Math.floor(Date.now() / 1000);
-  const quizStart = now + 60;                    // Start in 1 minute
+  const quizStart = now + 150;                   // Start in 2.5 minutes (must be >120s)
   const commitDeadline = quizStart + 300;        // 5 minutes to commit
   const revealDeadline = commitDeadline + 180;   // 3 minutes to reveal
   const claimDeadline = revealDeadline + 3600;   // 1 hour to claim
@@ -179,7 +179,7 @@ async function main() {
   );
   await createTx.wait();
   
-  const quizId = await quiz.currentQuizId();
+  const quizId = await quiz.quizCount();
   console.log(`\n   ✅ Quiz created! ID: ${quizId}`);
   
   // Step 4: Register all players

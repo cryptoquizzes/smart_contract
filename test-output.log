@@ -1,0 +1,84 @@
+
+🎮 ORCHESTRATED TESTNET SIMULATION (Reuses Wallets)
+============================================================
+
+👤 Admin: 0x3FF441B3542fd19aC0d9f5F919B2B2b18050e26a
+
+📋 Contract: 0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd
+💰 Test USDT: 0x5976EFa5Bec250546093b30f122ef1F2e6B69d53
+📁 Loading existing wallets...
+   ✅ Loaded 10 wallets
+
+📋 Players:
+   1. 0x64E710c4... (EXPERT)
+   2. 0xdcF54B50... (GOOD)
+   3. 0x303289Ba... (GOOD)
+   4. 0x91411147... (AVERAGE)
+   5. 0x952AB2fd... (AVERAGE)
+   6. 0x381F1CEb... (AVERAGE)
+   7. 0x70662981... (AVERAGE)
+   8. 0xBEB84DE6... (POOR)
+   9. 0xb93b148e... (POOR)
+   10. 0x74576BB2... (RANDOM)
+
+
+📚 Creating Quiz with 10 Questions
+------------------------------------------------------------
+   Entry Fee: 1 USDT
+   Questions: 10
+   Start: 3:42:55 PM
+
+   ✅ Quiz created! ID: 4
+
+
+🎫 Registering 10 Players
+------------------------------------------------------------
+   ✅ 1/10 - 0x64E710c4... registered
+   ✅ 2/10 - 0xdcF54B50... registered
+   ✅ 3/10 - 0x303289Ba... registered
+Error: transaction execution reverted (action="sendTransaction", data=null, reason=null, invocation=null, revert=null, transaction={ "data": "", "from": "0x9141114715B201e2DebcE4eAB8c5bAFc6459FCAd", "to": "0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd" }, receipt={ "_type": "TransactionReceipt", "blobGasPrice": null, "blobGasUsed": null, "blockHash": "0x36202d7a323d7c4cab9c08e8bf3cda32a05856370c154edd9d32519160c86053", "blockNumber": 214145262, "contractAddress": null, "cumulativeGasUsed": "295745", "from": "0x9141114715B201e2DebcE4eAB8c5bAFc6459FCAd", "gasPrice": "100000000", "gasUsed": "43817", "hash": "0x7517a26b66b4d8205724cf3a7517c192759e994413dd5e882a3193d9751231a0", "index": 3, "logs": [  ], "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "root": null, "status": 0, "to": "0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd" }, code=CALL_EXCEPTION, version=6.15.0)
+    at makeError (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/ethers/src.ts/utils/errors.ts:698:21)
+    at assert (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/ethers/src.ts/utils/errors.ts:719:25)
+    at checkReceipt (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/ethers/src.ts/providers/provider.ts:1607:19)
+    at txListener (/Users/meshachishaya/cryptoquizzes_smart_contract/node_modules/ethers/src.ts/providers/provider.ts:1657:33)
+    at processTicksAndRejections (node:internal/process/task_queues:105:5) {
+  code: 'CALL_EXCEPTION',
+  action: 'sendTransaction',
+  data: null,
+  reason: null,
+  invocation: null,
+  revert: null,
+  transaction: {
+    to: '0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd',
+    from: '0x9141114715B201e2DebcE4eAB8c5bAFc6459FCAd',
+    data: ''
+  },
+  receipt: TransactionReceipt {
+    provider: HardhatEthersProvider {
+      _hardhatProvider: [LazyInitializationProviderAdapter],
+      _networkName: 'arbitrumSepolia',
+      _blockListeners: [],
+      _transactionHashListeners: Map(0) {},
+      _eventListeners: [],
+      _isHardhatNetworkCached: false,
+      _transactionHashPollingTimeout: undefined
+    },
+    to: '0x133B5ba43Acc380dCD6F9981a2cd985871c8b9Dd',
+    from: '0x9141114715B201e2DebcE4eAB8c5bAFc6459FCAd',
+    contractAddress: null,
+    hash: '0x7517a26b66b4d8205724cf3a7517c192759e994413dd5e882a3193d9751231a0',
+    index: 3,
+    blockHash: '0x36202d7a323d7c4cab9c08e8bf3cda32a05856370c154edd9d32519160c86053',
+    blockNumber: 214145262,
+    logsBloom: '0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+    gasUsed: 43817n,
+    blobGasUsed: undefined,
+    cumulativeGasUsed: 295745n,
+    gasPrice: 100000000n,
+    blobGasPrice: undefined,
+    type: 2,
+    status: 0,
+    root: undefined
+  },
+  shortMessage: 'transaction execution reverted'
+}

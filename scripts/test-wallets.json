@@ -1,0 +1,66 @@
+{
+  "wallets": [
+    {
+      "privateKey": "0xa1d930d09974e3420bf93f586052fdd3f14ecb453ddad79581843fd364442a02",
+      "address": "0x64E710c4d233A20E8EC150993E5ab61dCA120479",
+      "profile": "EXPERT"
+    },
+    {
+      "privateKey": "0x081b4599c320e66ed9aa4feebe737557350bcabfc120bf166ee2b2b28a5eb4a8",
+      "address": "0xdcF54B5005B07803bE518b5576eF5bdEbb601B22",
+      "profile": "GOOD"
+    },
+    {
+      "privateKey": "0x879ef76df456e5f0b0beb3d0df12bf74d605a4ef4a0bb6a3979bbc4a049525cf",
+      "address": "0x303289Ba30c333A87690126cF242d9c07708516A",
+      "profile": "GOOD"
+    },
+    {
+      "privateKey": "0x532cc6c142575244a61e55f4725a188fe25a9c37ff9b94874ebc00136b56bf5c",
+      "address": "0x9141114715B201e2DebcE4eAB8c5bAFc6459FCAd",
+      "profile": "AVERAGE"
+    },
+    {
+      "privateKey": "0x9b6c5b445e63e4e0475cbbc38af99876d590f18aa98fc6549f4fce11b8342662",
+      "address": "0x952AB2fda57a47c62fDdB4ee91Cb9D3d8EffCb52",
+      "profile": "AVERAGE"
+    },
+    {
+      "privateKey": "0xb7843e639810e6b0e3e24df3c01ebda07055a7255b9f3083cbd34da4d2094298",
+      "address": "0x381F1CEba64aC7c1A896A1C62cDb7442aF48D656",
+      "profile": "AVERAGE"
+    },
+    {
+      "privateKey": "0x773b492983a8324b0ce9afec624e36cbcb8974c4ff756d40b66019c68f1e8a11",
+      "address": "0x706629811452D5685b333dAF91B4A2ae26132681",
+      "profile": "AVERAGE"
+    },
+    {
+      "privateKey": "0xd554576943df507f51c4bea23e0a7f8166b02c953d14e47ef0c6d6fec214bbc9",
+      "address": "0xBEB84DE6f50875173ac6cc5eBd228210752EEA8E",
+      "profile": "POOR"
+    },
+    {
+      "privateKey": "0x58a1e6a7371f1eb62bfee8e5bfbd136229ab487c83616934ce17a152a827ccec",
+      "address": "0xb93b148eba7592F07eC5705446B97ACE174C5370",
+      "profile": "POOR"
+    },
+    {
+      "privateKey": "0xbbdccc71abc6e7a2186dcc409b9135a427a5e049e79cc3a7a8a558b845695397",
+      "address": "0x74576BB2Af838f96A1aC20B35d4Ef3A6a1f68692",
+      "profile": "RANDOM"
+    }
+  ],
+  "profiles": [
+    "EXPERT",
+    "GOOD",
+    "GOOD",
+    "AVERAGE",
+    "AVERAGE",
+    "AVERAGE",
+    "AVERAGE",
+    "POOR",
+    "POOR",
+    "RANDOM"
+  ]
+}
