@@ -211,14 +211,14 @@ async function main() {
     player.salt = ethers.id(`player${i}salt${Date.now()}`);
     player.score = player.answers.filter((ans, idx) => ans === QUESTIONS[idx].correctAnswer).length;
     
-    const encodedAnswers = ethers.AbiCoder.defaultAbiCoder().encode(
-      ["uint8[]"],
-      [player.answers]
-    );
+    // Convert answers to strings (contract expects string[])
+    const answersAsStrings = player.answers.map(a => a.toString());
+    
+    // Match contract's commit hash: keccak256(abi.encode(answers, salt))
     player.commitHash = ethers.keccak256(
       ethers.AbiCoder.defaultAbiCoder().encode(
-        ["bytes", "bytes32"],
-        [encodedAnswers, player.salt]
+        ["string[]", "bytes32"],
+        [answersAsStrings, player.salt]
       )
     );
     
@@ -237,7 +237,18 @@ async function main() {
   await waitUntil(commitDeadline);
   console.log(`   ✅ Commit phase ended!`);
   
-  // Reveal answers
+  // Admin reveals solution first
+  console.log(`\n\n🔓 Admin Revealing Solution`);
+  console.log("-".repeat(60));
+  
+  const correctAnswersAsStrings = QUESTIONS.map(q => q.correctAnswer.toString());
+  const salts = QUESTIONS.map((q, i) => ethers.id(`question${i}salt`));
+  
+  const revealSolutionTx = await quiz.revealSolution(quizId, correctAnswersAsStrings, salts);
+  await revealSolutionTx.wait();
+  console.log(`   ✅ Solution revealed by admin!`);
+  
+  // Now players can reveal answers
   console.log(`\n\n🔓 Players Revealing Answers`);
   console.log("-".repeat(60));
   
@@ -245,7 +256,10 @@ async function main() {
     const player = players[i];
     const playerQuiz = quiz.connect(player.wallet);
     
-    const revealTx = await playerQuiz.revealAnswer(quizId, player.answers, player.salt);
+    // Convert answers to strings (contract expects string[])
+    const answersAsStrings = player.answers.map(a => a.toString());
+    
+    const revealTx = await playerQuiz.revealAnswer(quizId, answersAsStrings, player.salt);
     await revealTx.wait();
     
     console.log(`   ✅ ${i + 1}/${NUM_PLAYERS} - ${player.address.slice(0, 10)}... revealed`);
