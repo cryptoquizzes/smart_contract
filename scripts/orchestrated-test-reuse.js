@@ -270,11 +270,11 @@ async function main() {
   
   console.log(`\n   ✅ All answers revealed!`);
   
-  // Finalize quiz
+  // Finalize winners
   console.log(`\n\n🏆 Finalizing Winners`);
   console.log("-".repeat(60));
   
-  const finalizeTx = await quiz.finalizeQuiz(quizId);
+  const finalizeTx = await quiz.finalizeWinners(quizId);
   await finalizeTx.wait();
   
   const quizInfo = await quiz.quizzes(quizId);
