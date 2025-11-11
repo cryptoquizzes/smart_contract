@@ -325,12 +325,13 @@ async function main() {
   
   const results = [];
   for (const player of players) {
-    const participant = await quiz.participants(quizId, player.address);
+    const score = await quiz.correctAnswers(quizId, player.address);
+    const winner = await quiz.isWinner(quizId, player.address);
     results.push({
       address: player.address,
-      score: Number(participant.correctCount),
+      score: Number(score),
       profile: player.profile,
-      winner: participant.hasWon,
+      winner: winner,
     });
   }
   
@@ -352,7 +353,7 @@ async function main() {
     const playerQuiz = quiz.connect(winnerPlayer.wallet);
     
     const balanceBefore = await usdt.balanceOf(winner.address);
-    const claimTx = await playerQuiz.claimWinnings(quizId);
+    const claimTx = await playerQuiz.claim(quizId, USDT_ADDRESS, winner.address);
     await claimTx.wait();
     const balanceAfter = await usdt.balanceOf(winner.address);
     const reward = balanceAfter - balanceBefore;
