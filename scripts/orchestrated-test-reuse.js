@@ -236,8 +236,9 @@ async function main() {
   // Wait for commit deadline
   console.log(`\n\n⏳ Waiting for Commit Deadline...`);
   await waitUntil(commitDeadline);
-  // Add small delay to ensure block.timestamp > commitDeadline
-  await new Promise(resolve => setTimeout(resolve, 3000));
+  // Add delay to ensure block.timestamp > commitDeadline (blockchain needs time)
+  console.log(`   ⏳ Waiting 15 seconds for blockchain confirmation...`);
+  await new Promise(resolve => setTimeout(resolve, 15000));
   console.log(`   ✅ Commit phase ended!`);
   
   // Admin reveals solution first
