@@ -18,9 +18,9 @@ const { ethers } = require("hardhat");
 const crypto = require("crypto");
 
 // Configuration
-const NUM_PLAYERS = 20; // Number of test wallets to create
-const ETH_PER_WALLET = "0.01"; // ETH for gas fees
-const USDT_PER_WALLET = "5"; // 5 USDT per wallet (enough for 5 games)
+const NUM_PLAYERS = 10; // Number of test wallets to create (reduced for low ETH)
+const ETH_PER_WALLET = "0.005"; // ETH for gas fees (reduced)
+const USDT_PER_WALLET = "2"; // 2 USDT per wallet
 const ENTRY_FEE = "1"; // 1 USDT entry fee
 
 // Contract addresses
@@ -85,11 +85,11 @@ async function main() {
   
   const players = [];
   const profileDistribution = [
-    ...Array(2).fill(PROFILES.EXPERT),    // 2 experts (10%)
-    ...Array(4).fill(PROFILES.GOOD),      // 4 good (20%)
-    ...Array(8).fill(PROFILES.AVERAGE),   // 8 average (40%)
-    ...Array(4).fill(PROFILES.POOR),      // 4 poor (20%)
-    ...Array(2).fill(PROFILES.RANDOM),    // 2 random (10%)
+    ...Array(1).fill(PROFILES.EXPERT),    // 1 expert (10%)
+    ...Array(2).fill(PROFILES.GOOD),      // 2 good (20%)
+    ...Array(4).fill(PROFILES.AVERAGE),   // 4 average (40%)
+    ...Array(2).fill(PROFILES.POOR),      // 2 poor (20%)
+    ...Array(1).fill(PROFILES.RANDOM),    // 1 random (10%)
   ];
   
   for (let i = 0; i < NUM_PLAYERS; i++) {
