@@ -19,6 +19,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     uint8 public constant MAX_TOKENS_PER_QUIZ = 5;
     uint8 public constant MAX_QUESTIONS = 10;
     uint16 public constant MAX_PARTICIPANTS = 1000; // max registrants per quiz
+    uint16 public constant MIN_PARTICIPANTS = 5; // minimum participants required to start
 
     // Error codes to keep bytecode small (CQErr code -> meaning)
     // 1 token not accepted, 2 invalid entry/min, 3 start too soon, 4 commit ordering,
@@ -36,7 +37,8 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     // 37 distribution shortfall, 38 decimals invalid, 39 already revealed answer,
     // 40 already refunded, 41 winners already finalized, 42 max token limit reached,
     // 43 invalid question count, 44 length mismatch, 45 zero amount,
-    // 46 winners not finalized, 47 max participants reached, 48 not quiz admin
+    // 46 winners not finalized, 47 max participants reached, 48 not quiz admin,
+    // 49 minimum participants not met
     error CQErr(uint8 code);
 
     struct Quiz {
@@ -406,6 +408,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         if (q.creator == address(0)) revert CQErr(12);
         uint256 ts = block.timestamp;
         if (ts < q.start || ts > q.commitDeadline) revert CQErr(13);
+        if (q.registeredCount < MIN_PARTICIPANTS) revert CQErr(49);
         if (hasCommitted[quizId][sender]) revert CQErr(14);
         if (commitment == bytes32(0)) revert CQErr(15);
         if (paidAmount[quizId][sender] != q.entryFee) revert CQErr(16);
@@ -782,7 +785,10 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     function refund(uint256 quizId, address to) external nonReentrant {
         Quiz storage q = quizzes[quizId];
         address sender = _msgSender();
-        if (q.solutionRevealed || block.timestamp <= q.revealDeadline) revert CQErr(13);
+        bool underfilled = q.registeredCount < MIN_PARTICIPANTS && block.timestamp > q.start;
+        if (!underfilled) {
+            if (q.solutionRevealed || block.timestamp <= q.revealDeadline) revert CQErr(13);
+        }
         if (refunded[quizId][sender]) revert CQErr(40);
         uint256 amountUnits = paidAmount[quizId][sender];
         if (amountUnits == 0) revert CQErr(45);
