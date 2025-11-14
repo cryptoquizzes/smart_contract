@@ -2,6 +2,7 @@ require('ts-node/register');
 require('@nomicfoundation/hardhat-toolbox');
 require('@openzeppelin/hardhat-upgrades');
 require('hardhat-watcher');
+require('hardhat-contract-sizer');
 require('dotenv').config();
 const path = require('path');
 const os = require('os');
@@ -72,6 +73,13 @@ module.exports = {
     polygon: { url: POLYGON_RPC_URL || '', accounts },
     bsc: { url: BSC_RPC_URL || '', accounts },
     avalanche: { url: AVALANCHE_RPC_URL || '', accounts },
+  },
+  contractSizer: {
+    alphaSort: true,
+    disambiguatePaths: false,
+    runOnCompile: false,
+    strict: false,
+    only: ['CryptoQuizzes', 'CryptoQuizzesV2'],
   },
   etherscan: {
     apiKey: {
