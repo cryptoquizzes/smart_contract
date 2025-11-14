@@ -8,6 +8,7 @@ const { ethers, upgrades } = hre;
 const toBN = (n: string | number | bigint) => BigInt(n);
 const abiCoder = new ethers.AbiCoder();
 const randomSalt = () => ethers.hexlify(ethers.randomBytes(32));
+const REFERRAL_EXPIRE_DELAY = 30n * 24n * 60n * 60n;
 
 function questionCommit(answer: string, salt: string) {
   return ethers.keccak256(ethers.solidityPacked(["string", "bytes32"], [answer, salt]));
@@ -121,6 +122,47 @@ describe("CryptoQuizzes", function () {
     }
   }
 
+  async function setupReferralScenario(context: Awaited<ReturnType<typeof deployFixture>>) {
+    const { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc } = context;
+    await cq.connect(owner).setReferralConfig(300, 300);
+
+    const now = BigInt(await time.latest());
+    const base = now + 500n;
+    const timings = {
+      start: base,
+      commit: base + 40n,
+      reveal: base + 80n,
+      claim: base + 160n,
+    };
+    const questionSet = buildQuestionSet(["truth"]);
+    const entryFee = 1_000_000n;
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
+
+    await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
+    await cq.connect(alice).register(quizId);
+    await usdc.connect(bob).approve(await cq.getAddress(), entryFee);
+    await cq.connect(bob).registerWithReferrer(quizId, alice.address);
+    await registerMany(cq, quizId, [carol, outsider, feeSink], usdc, entryFee);
+
+    await time.increaseTo(timings.start + 1n);
+    const salts = [randomSalt(), randomSalt()];
+    await cq.connect(alice).commitAnswer(quizId, answersCommitment(["truth"], salts[0]));
+    await cq.connect(bob).commitAnswer(quizId, answersCommitment(["wrong"], salts[1]));
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+    await cq.connect(alice).revealAnswer(quizId, ["truth"], salts[0]);
+    await cq.connect(bob).revealAnswer(quizId, ["wrong"], salts[1]);
+
+    await time.increaseTo(timings.reveal + 1n);
+    await cq.finalizeWinners(quizId);
+    await time.increaseTo(timings.claim + 1n);
+
+    const referralUnits = (entryFee * 300n) / 10000n; // referral config is 3%
+
+    return { ...context, quizId, entryFee, referralUnits, timings };
+  }
+
   it("rewards top scorers by accuracy then reveal order", async function () {
     const { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
 
@@ -139,7 +181,7 @@ describe("CryptoQuizzes", function () {
     const entryFee = 1_000_000n;
     const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    await registerMany(cq, quizId, [alice, bob, carol, outsider], usdc, entryFee);
+    await registerMany(cq, quizId, [alice, bob, carol, outsider, feeSink], usdc, entryFee);
     await time.increaseTo(timings.start + 1n);
 
     const salts = [randomSalt(), randomSalt(), randomSalt(), randomSalt()];
@@ -175,8 +217,8 @@ describe("CryptoQuizzes", function () {
   });
 
   it("auto finalizes winners when a claim is made", async function () {
-    const { cq, owner, creator, alice, bob, usdc } = await loadFixture(deployFixture);
-    await cq.connect(owner).setMaxWinnersBps(5000);
+    const { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
+    await cq.connect(owner).setMaxWinnersBps(2000);
 
     const base = BigInt(await time.latest()) + 500n;
     const timings = {
@@ -189,7 +231,7 @@ describe("CryptoQuizzes", function () {
     const entryFee = 1_000_000n;
     const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    await registerMany(cq, quizId, [alice, bob], usdc, entryFee);
+    await registerMany(cq, quizId, [alice, bob, carol, outsider, feeSink], usdc, entryFee);
     await time.increaseTo(timings.start + 1n);
 
     const salts = [randomSalt(), randomSalt()];
@@ -210,7 +252,7 @@ describe("CryptoQuizzes", function () {
   });
 
   it("breaks ties by reveal order when scores match", async function () {
-    const { cq, owner, creator, alice, bob, carol, outsider, usdc } = await loadFixture(deployFixture);
+    const { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
     await cq.connect(owner).setMaxWinnersBps(5000);
 
     const now = BigInt(await time.latest());
@@ -225,7 +267,7 @@ describe("CryptoQuizzes", function () {
     const entryFee = 1_000_000n;
     const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
 
-    await registerMany(cq, quizId, [alice, bob, carol, outsider], usdc, entryFee);
+    await registerMany(cq, quizId, [alice, bob, carol, outsider, feeSink], usdc, entryFee);
     await time.increaseTo(timings.start + 1n);
 
     const salts = [randomSalt(), randomSalt(), randomSalt(), randomSalt()];
@@ -252,7 +294,7 @@ describe("CryptoQuizzes", function () {
   });
 
   it("keeps referral rewards reserved until claim", async function () {
-    const { cq, owner, creator, alice, bob, usdc } = await loadFixture(deployFixture);
+    const { cq, owner, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
 
     await cq.connect(owner).setReferralConfig(300, 300);
 
@@ -272,6 +314,7 @@ describe("CryptoQuizzes", function () {
     await cq.connect(alice).register(quizId);
     await usdc.connect(bob).approve(await cq.getAddress(), entryFee);
     await cq.connect(bob).registerWithReferrer(quizId, alice.address);
+    await registerMany(cq, quizId, [carol, outsider, feeSink], usdc, entryFee);
 
     await time.increaseTo(timings.start + 1n);
     await cq.connect(alice).commitAnswer(quizId, answersCommitment(["truth"], randomSalt()));
@@ -297,8 +340,43 @@ describe("CryptoQuizzes", function () {
     await expectRevertCode(cq.connect(owner).withdrawAvailable(quizId, ethers.ZeroAddress), cq, 35);
   });
 
+  it("expires stale referral rewards and unlocks sweep", async function () {
+    const setup = await loadFixture(deployFixture);
+    const { cq, creator, outsider } = setup;
+    const { quizId, referralUnits } = await setupReferralScenario(setup);
+
+    await expectRevertCode(cq.connect(creator).sweepUnclaimed(quizId, creator.address), cq, 34);
+
+    await time.increase(REFERRAL_EXPIRE_DELAY + 5n);
+
+    await expect(cq.connect(outsider).expireReferralRewards(quizId))
+      .to.emit(cq, "ReferralRewardsExpired")
+      .withArgs(quizId, referralUnits, outsider.address);
+
+    expect(await cq.referralExpired(quizId)).to.equal(true);
+    expect(await cq.referralFundedByQuiz(quizId)).to.equal(0n);
+
+    await expect(cq.connect(creator).sweepUnclaimed(quizId, creator.address)).to.emit(cq, "FundsSwept");
+  });
+
+  it("blocks referral claims after rewards expire", async function () {
+    const setup = await loadFixture(deployFixture);
+    const { cq, outsider, alice, usdc } = setup;
+    const { quizId } = await setupReferralScenario(setup);
+
+    await time.increase(REFERRAL_EXPIRE_DELAY + 5n);
+    await cq.connect(outsider).expireReferralRewards(quizId);
+
+    await expectRevertCode(
+      cq.connect(alice).claimReferralRewards([quizId], await usdc.getAddress(), alice.address),
+      cq,
+      50
+    );
+    await expectRevertCode(cq.connect(alice).claimReferralRewardsAuto([quizId], alice.address), cq, 50);
+  });
+
   it("supports multi-token entry and claimAuto", async function () {
-    const { cq, creator, alice, bob, usdc, dai } = await loadFixture(deployFixture);
+    const { cq, creator, alice, bob, carol, outsider, feeSink, usdc, dai } = await loadFixture(deployFixture);
 
     const now = BigInt(await time.latest());
     const base = now + 500n;
@@ -318,6 +396,7 @@ describe("CryptoQuizzes", function () {
     const daiAmount = entryFee * 10n ** 12n;
     await dai.connect(bob).approve(await cq.getAddress(), daiAmount);
     await cq.connect(bob).registerWithToken(quizId, await dai.getAddress());
+    await registerMany(cq, quizId, [carol, outsider, feeSink], usdc, entryFee);
 
     await time.increaseTo(timings.start + 1n);
     const salts = [randomSalt(), randomSalt()];
@@ -342,7 +421,7 @@ describe("CryptoQuizzes", function () {
   });
 
   it("supports permit registration and winner claims", async function () {
-    const { cq, creator, alice, dai } = await loadFixture(deployFixture);
+    const { cq, creator, alice, bob, carol, outsider, feeSink, dai, usdc } = await loadFixture(deployFixture);
 
     const now = BigInt(await time.latest());
     const base = now + 500n;
@@ -367,6 +446,7 @@ describe("CryptoQuizzes", function () {
     );
 
     await cq.connect(alice).registerWithPermit(quizId, deadline, v, r, s);
+    await registerMany(cq, quizId, [bob, carol, outsider, feeSink], dai, entryFee);
     await time.increaseTo(timings.start + 1n);
 
     const salt = randomSalt();
@@ -383,7 +463,7 @@ describe("CryptoQuizzes", function () {
   });
 
   it("pause blocks commits and resumes afterwards", async function () {
-    const { cq, creator, owner, alice, usdc } = await loadFixture(deployFixture);
+    const { cq, creator, owner, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
 
     const now = BigInt(await time.latest());
     const base = now + 500n;
@@ -399,6 +479,7 @@ describe("CryptoQuizzes", function () {
 
     await usdc.connect(alice).approve(await cq.getAddress(), entryFee);
     await cq.connect(alice).register(quizId);
+    await registerMany(cq, quizId, [bob, carol, outsider, feeSink], usdc, entryFee);
 
     await time.increaseTo(timings.start + 1n);
     await cq.connect(owner).pause();
@@ -449,5 +530,66 @@ describe("CryptoQuizzes", function () {
 
     await feeTok.connect(alice).approve(await cq.getAddress(), entryFee);
     await expectRevertCode(cq.connect(alice).register(quizId), cq, 11);
+  });
+
+  it("allows refunds when zero winners are finalized", async function () {
+    const { cq, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
+
+    const now = BigInt(await time.latest());
+    const base = now + 400n;
+    const timings = {
+      start: base,
+      commit: base + 60n,
+      reveal: base + 130n,
+      claim: base + 200n,
+    };
+    const questionSet = buildQuestionSet(["solo"]);
+    const entryFee = 1_000_000n;
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
+
+    const players = [alice, bob, carol, outsider, feeSink];
+    await registerMany(cq, quizId, players, usdc, entryFee);
+
+    await time.increaseTo(timings.commit + 1n);
+    await cq.connect(creator).revealSolution(quizId, questionSet.answers, questionSet.salts);
+    await time.increaseTo(timings.reveal + 1n);
+    await expect(cq.finalizeWinners(quizId)).to.emit(cq, "WinnersFinalized").withArgs(quizId, 0);
+
+    const balBefore = await usdc.balanceOf(alice.address);
+    await expect(cq.connect(alice).refund(quizId, ethers.ZeroAddress)).to.emit(cq, "Refunded");
+    const balAfter = await usdc.balanceOf(alice.address);
+    expect(balAfter - balBefore).to.equal(entryFee);
+
+    const quizState = await cq.quizzes(quizId);
+    expect(quizState.activeRegistrations).to.equal(quizState.registeredCount - 1n);
+  });
+
+  it("allows refunds when reveal deadline passes without a solution", async function () {
+    const { cq, creator, alice, bob, carol, outsider, feeSink, usdc } = await loadFixture(deployFixture);
+
+    const now = BigInt(await time.latest());
+    const base = now + 300n;
+    const timings = {
+      start: base,
+      commit: base + 50n,
+      reveal: base + 90n,
+      claim: base + 160n,
+    };
+    const questionSet = buildQuestionSet(["alpha"]);
+    const entryFee = 1_000_000n;
+    const { quizId } = await createQuiz(cq, creator, await usdc.getAddress(), entryFee, timings, questionSet);
+
+    const players = [alice, bob, carol, outsider, feeSink];
+    await registerMany(cq, quizId, players, usdc, entryFee);
+
+    await time.increaseTo(timings.reveal + 5n);
+
+    const bobBefore = await usdc.balanceOf(bob.address);
+    await expect(cq.connect(bob).refund(quizId, ethers.ZeroAddress)).to.emit(cq, "Refunded");
+    const bobAfter = await usdc.balanceOf(bob.address);
+    expect(bobAfter - bobBefore).to.equal(entryFee);
+
+    const quizState = await cq.quizzes(quizId);
+    expect(quizState.activeRegistrations).to.equal(quizState.registeredCount - 1n);
   });
 });
