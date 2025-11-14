@@ -25,6 +25,7 @@
     "verify": "hardhat verify --network sepolia",
     "verify:mainnet": "hardhat verify --network mainnet",
     "size": "hardhat compile && cat out/CryptoQuizzes.sol/CryptoQuizzes.json | jq -r '.deployedBytecode.object' | sed 's/^0x//' | wc -c | awk '{print ($1-1)/2 \" bytes\"}'",
+    "size:report": "hardhat size-contracts --no-compile",
     "quiz:create": "hardhat run scripts/createSingleQuiz.ts --network sepolia",
     "quiz:create:local": "hardhat run scripts/createSingleQuiz.ts --network localhost",
     "quiz:create:bsc": "hardhat run scripts/createSingleQuiz.ts --network bsc",
@@ -45,6 +46,7 @@
     "@types/node": "^20.11.30",
     "dotenv": "^16.4.5",
     "hardhat": "^2.22.2",
+    "hardhat-contract-sizer": "^2.10.1",
     "hardhat-watcher": "^2.5.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.4.5"
