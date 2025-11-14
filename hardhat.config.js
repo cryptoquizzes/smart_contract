@@ -3,6 +3,11 @@ require('@nomicfoundation/hardhat-toolbox');
 require('@openzeppelin/hardhat-upgrades');
 require('hardhat-watcher');
 require('dotenv').config();
+const path = require('path');
+const os = require('os');
+
+const TMP_CACHE = path.join(os.tmpdir(), 'cq-hardhat-cache');
+const TMP_ARTIFACTS = path.join(os.tmpdir(), 'cq-hardhat-artifacts');
 
 const {
   PRIVATE_KEY,
@@ -34,7 +39,9 @@ module.exports = {
     },
   },
   paths: {
-    tests: "./test"
+    tests: "./test",
+    cache: TMP_CACHE,
+    artifacts: TMP_ARTIFACTS
   },
   mocha: {
     timeout: 100000,

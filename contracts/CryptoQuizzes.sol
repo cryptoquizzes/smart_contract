@@ -69,6 +69,8 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         uint128 referralAccrued;    // 16
         bytes32[MAX_QUESTIONS] questionCommits;
         bytes32[MAX_QUESTIONS] questionPlainHashes;
+        uint64 activeRegistrations;
+        bool activeCountInitialized;
     }
 
     struct PoolSnapshot {
@@ -411,7 +413,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         if (q.creator == address(0)) revert CQErr(12);
         uint256 ts = block.timestamp;
         if (ts < q.start || ts > q.commitDeadline) revert CQErr(13);
-        if (q.registeredCount < MIN_PARTICIPANTS) revert CQErr(49);
+        if (_liveRegistrations(q) < MIN_PARTICIPANTS) revert CQErr(49);
         if (hasCommitted[quizId][sender]) revert CQErr(14);
         if (commitment == bytes32(0)) revert CQErr(15);
         if (paidAmount[quizId][sender] != q.entryFee) revert CQErr(16);
@@ -464,12 +466,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
 
         uint256 tokenAmount = _fromUnits(q.entryFee, tokenDec, q.baseDecimals);
         if (tokenAmount < minEntryByToken[paymentToken]) revert CQErr(2);
-        IERC20 token = IERC20(paymentToken);
-        uint256 balBefore = token.balanceOf(address(this));
-        token.safeTransferFrom(account, address(this), tokenAmount);
-        uint256 balAfter = token.balanceOf(address(this));
-        uint256 delta = balAfter - balBefore;
-        if (delta != tokenAmount) revert CQErr(11);
+        uint256 delta = _pullPayment(paymentToken, account, tokenAmount);
 
         paidAmount[quizId][account] = q.entryFee;
         paidTokenAmount[quizId][account] = delta;
@@ -477,6 +474,12 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
 
         q.totalCommitted += uint128(q.entryFee);
         q.registeredCount += 1;
+        if (!q.activeCountInitialized) {
+            q.activeCountInitialized = true;
+            q.activeRegistrations = q.registeredCount;
+        } else {
+            q.activeRegistrations += 1;
+        }
         emit Registered(quizId, account, q.entryFee);
 
         _tokenBalance[quizId][paymentToken] += delta;
@@ -490,6 +493,14 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         _handleReferralAccrual(q, quizId, account, paymentToken);
     }
 
+    function _pullPayment(address tokenAddr, address payer, uint256 amount) internal returns (uint256 delta) {
+        IERC20 token = IERC20(tokenAddr);
+        uint256 beforeBal = token.balanceOf(address(this));
+        token.safeTransferFrom(payer, address(this), amount);
+        delta = token.balanceOf(address(this)) - beforeBal;
+        if (delta != amount) revert CQErr(11);
+    }
+
     function _assignReferrer(address player, address potentialReferrer) internal {
         if (potentialReferrer == address(0) || referrerOf[player] != address(0)) {
             return;
@@ -501,7 +512,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     }
 
     function _maxEligibleWinners(Quiz storage q) internal view returns (uint64) {
-        uint64 registrants = q.registeredCount;
+        uint64 registrants = _liveRegistrations(q);
         if (registrants == 0) {
             return 0;
         }
@@ -715,27 +726,8 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         uint256 poolUnits = _poolUnits(quizId, q);
         if (poolUnits < remainingShare) revert CQErr(36);
 
-        address[] storage tokens = _quizTokens[quizId];
-        uint256 tokensLen = tokens.length;
-        uint256[MAX_TOKENS_PER_QUIZ] memory balancesBefore;
-        for (uint256 j = 0; j < tokensLen; ) {
-            balancesBefore[j] = _tokenBalance[quizId][tokens[j]];
-            unchecked { ++j; }
-        }
-
         address receiver = to == address(0) ? sender : to;
-        _distributeFromPool(quizId, q, receiver, remainingShare);
-
-        for (uint256 j = 0; j < tokensLen; ) {
-            address t = tokens[j];
-            uint256 beforeBal = balancesBefore[j];
-            uint256 afterBal = _tokenBalance[quizId][t];
-            if (beforeBal > afterBal) {
-                uint256 paid = beforeBal - afterBal;
-                emit Claimed(quizId, sender, paid);
-            }
-            unchecked { ++j; }
-        }
+        _distributeAndLog(quizId, q, receiver, remainingShare, sender, false);
 
         _finalizeClaim(quizId, q, sender, alreadyClaimed, totalShare, remainingShare);
     }
@@ -788,10 +780,11 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     function refund(uint256 quizId, address to) external nonReentrant {
         Quiz storage q = quizzes[quizId];
         address sender = _msgSender();
-        bool underfilled = q.registeredCount < MIN_PARTICIPANTS && block.timestamp > q.start;
-        if (!underfilled) {
-            if (q.solutionRevealed || block.timestamp <= q.revealDeadline) revert CQErr(13);
-        }
+        uint64 liveCount = _liveRegistrations(q);
+        bool underfilled = liveCount < MIN_PARTICIPANTS && block.timestamp > q.start;
+        bool revealTimedOutWithoutSolution = !q.solutionRevealed && block.timestamp > q.revealDeadline;
+        bool noWinnersFinalized = q.winnersFinalized && q.winnersCount == 0;
+        if (!(underfilled || revealTimedOutWithoutSolution || noWinnersFinalized)) revert CQErr(13);
         if (refunded[quizId][sender]) revert CQErr(40);
         uint256 amountUnits = paidAmount[quizId][sender];
         if (amountUnits == 0) revert CQErr(45);
@@ -801,6 +794,14 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         // casting to uint128 is safe because totalCommitted is a uint128 pool balance tracked in same units
         // forge-lint: disable-next-line(unsafe-typecast)
         q.totalCommitted -= uint128(amountUnits);
+        if (!q.activeCountInitialized) {
+            q.activeCountInitialized = true;
+            if (q.registeredCount > 0) {
+                q.activeRegistrations = q.registeredCount - 1;
+            }
+        } else if (q.activeRegistrations > 0) {
+            q.activeRegistrations -= 1;
+        }
         address payToken = paidWithToken[quizId][sender];
         uint256 tokenAmount = paidTokenAmount[quizId][sender];
         paidWithToken[quizId][sender] = address(0);
@@ -817,6 +818,13 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     // -------
     // Sweep
     // -------
+
+    function _liveRegistrations(Quiz storage q) internal view returns (uint64) {
+        if (!q.activeCountInitialized) {
+            return q.registeredCount;
+        }
+        return q.activeRegistrations;
+    }
 
     function sweepUnclaimed(uint256 quizId, address to) external nonReentrant {
         Quiz storage q = quizzes[quizId];
@@ -861,43 +869,15 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         uint8 payoutDec = tokenDecimals[payoutToken];
         if (payoutDec == 0) revert CQErr(29);
         address sender = _msgSender();
+        address receiver = to == address(0) ? sender : to;
         uint256 totalPayout;
 
         for (uint256 i = 0; i < len; ) {
-            uint256 quizId = quizIds[i];
-            Quiz storage q = quizzes[quizId];
-            if (q.creator == address(0)) revert CQErr(12);
-            if (block.timestamp <= q.claimDeadline) revert CQErr(33);
-            if (referralExpired[quizId]) revert CQErr(50);
-            _chargeAdminFeeIfNeeded(quizId, q);
-
-            uint256 refAmount = _referrerRewardByQuiz[quizId][sender];
-            uint256 refereeAmount = _refereeRewardByQuiz[quizId][sender];
-
-            uint256 due = refAmount + refereeAmount;
-            if (due != 0) {
-                if (referralFundedByQuiz[quizId] < due) revert CQErr(36);
-
-                uint256 payoutAmount = _fromUnits(due, payoutDec, q.baseDecimals);
-                if (_tokenBalance[quizId][payoutToken] < payoutAmount) revert CQErr(30);
-                _tokenBalance[quizId][payoutToken] -= payoutAmount;
-
-                // finalize accounting
-                referralFundedByQuiz[quizId] -= due;
-                if (refAmount > 0) {
-                    _referrerRewardByQuiz[quizId][sender] = 0;
-                }
-                if (refereeAmount > 0) {
-                    _refereeRewardByQuiz[quizId][sender] = 0;
-                }
-
-                totalPayout += payoutAmount;
-            }
+            totalPayout += _claimReferralPayout(quizIds[i], sender, receiver, payoutToken, payoutDec, false);
             unchecked { ++i; }
         }
 
         if (totalPayout == 0) revert CQErr(35);
-        address receiver = to == address(0) ? sender : to;
         IERC20(payoutToken).safeTransfer(receiver, totalPayout);
         emit ReferralRewardClaimed(sender, payoutToken, totalPayout, receiver);
     }
@@ -909,48 +889,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         address receiver = to == address(0) ? sender : to;
 
         for (uint256 i = 0; i < len; ) {
-            uint256 quizId = quizIds[i];
-            Quiz storage q = quizzes[quizId];
-            if (q.creator == address(0)) revert CQErr(12);
-            if (block.timestamp <= q.claimDeadline) revert CQErr(33);
-            if (referralExpired[quizId]) revert CQErr(50);
-            _chargeAdminFeeIfNeeded(quizId, q);
-
-            uint256 refAmount = _referrerRewardByQuiz[quizId][sender];
-            uint256 refereeAmount = _refereeRewardByQuiz[quizId][sender];
-            uint256 dueUnits = refAmount + refereeAmount;
-
-            if (dueUnits != 0) {
-                if (referralFundedByQuiz[quizId] < dueUnits) revert CQErr(36);
-
-                address[] storage tokens = _quizTokens[quizId];
-                uint256 tokensLen = tokens.length;
-                uint256 poolUnits = _poolUnits(quizId, q);
-                if (poolUnits < dueUnits) revert CQErr(36);
-
-                uint256[MAX_TOKENS_PER_QUIZ] memory balancesBefore;
-                for (uint256 j = 0; j < tokensLen; ) {
-                    balancesBefore[j] = _tokenBalance[quizId][tokens[j]];
-                    unchecked { ++j; }
-                }
-
-                _distributeFromPool(quizId, q, receiver, dueUnits);
-
-                for (uint256 j = 0; j < tokensLen; ) {
-                    address t = tokens[j];
-                    uint256 beforeBal = balancesBefore[j];
-                    uint256 afterBal = _tokenBalance[quizId][t];
-                    if (beforeBal > afterBal) {
-                        uint256 paid = beforeBal - afterBal;
-                        emit ReferralRewardClaimed(sender, t, paid, receiver);
-                    }
-                    unchecked { ++j; }
-                }
-
-                referralFundedByQuiz[quizId] -= dueUnits;
-                if (refAmount > 0) { _referrerRewardByQuiz[quizId][sender] = 0; }
-                if (refereeAmount > 0) { _refereeRewardByQuiz[quizId][sender] = 0; }
-            }
+            _claimReferralPayout(quizIds[i], sender, receiver, address(0), 0, true);
             unchecked { ++i; }
         }
     }
@@ -969,6 +908,80 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         referralFundedByQuiz[quizId] = 0;
         referralExpired[quizId] = true;
         emit ReferralRewardsExpired(quizId, pendingUnits, _msgSender());
+    }
+
+    function _claimReferralPayout(
+        uint256 quizId,
+        address sender,
+        address receiver,
+        address payoutToken,
+        uint8 payoutDec,
+        bool autoMode
+    ) internal returns (uint256 manualPayout) {
+        Quiz storage q = quizzes[quizId];
+        if (q.creator == address(0)) revert CQErr(12);
+        if (block.timestamp <= q.claimDeadline) revert CQErr(33);
+        if (referralExpired[quizId]) revert CQErr(50);
+        _chargeAdminFeeIfNeeded(quizId, q);
+
+        uint256 refAmount = _referrerRewardByQuiz[quizId][sender];
+        uint256 refereeAmount = _refereeRewardByQuiz[quizId][sender];
+        uint256 dueUnits = refAmount + refereeAmount;
+        if (dueUnits == 0) {
+            return 0;
+        }
+        if (referralFundedByQuiz[quizId] < dueUnits) revert CQErr(36);
+
+        if (autoMode) {
+            _distributeAndLog(quizId, q, receiver, dueUnits, sender, true);
+        } else {
+            uint256 payoutAmount = _fromUnits(dueUnits, payoutDec, q.baseDecimals);
+            if (_tokenBalance[quizId][payoutToken] < payoutAmount) revert CQErr(30);
+            _tokenBalance[quizId][payoutToken] -= payoutAmount;
+            manualPayout = payoutAmount;
+        }
+
+        referralFundedByQuiz[quizId] -= dueUnits;
+        if (refAmount > 0) {
+            _referrerRewardByQuiz[quizId][sender] = 0;
+        }
+        if (refereeAmount > 0) {
+            _refereeRewardByQuiz[quizId][sender] = 0;
+        }
+    }
+
+    function _distributeAndLog(
+        uint256 quizId,
+        Quiz storage q,
+        address receiver,
+        uint256 targetUnits,
+        address actor,
+        bool referralMode
+    ) internal {
+        address[] storage tokens = _quizTokens[quizId];
+        uint256 tokensLen = tokens.length;
+        uint256[MAX_TOKENS_PER_QUIZ] memory balancesBefore;
+        for (uint256 j = 0; j < tokensLen; ) {
+            balancesBefore[j] = _tokenBalance[quizId][tokens[j]];
+            unchecked { ++j; }
+        }
+
+        _distributeFromPool(quizId, q, receiver, targetUnits);
+
+        for (uint256 j = 0; j < tokensLen; ) {
+            address t = tokens[j];
+            uint256 beforeBal = balancesBefore[j];
+            uint256 afterBal = _tokenBalance[quizId][t];
+            if (beforeBal > afterBal) {
+                uint256 paid = beforeBal - afterBal;
+                if (referralMode) {
+                    emit ReferralRewardClaimed(actor, t, paid, receiver);
+                } else {
+                    emit Claimed(quizId, actor, paid);
+                }
+            }
+            unchecked { ++j; }
+        }
     }
 
     // -------
