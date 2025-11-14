@@ -15,6 +15,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     using SafeERC20 for IERC20;
     // Users must complete registration (prepay) before this cutoff relative to quiz start
     uint32 public constant REGISTER_CUTOFF = 120; // seconds
+    uint32 public constant REFERRAL_EXPIRE_DELAY = 30 days;
     uint8 public constant BASE_DECIMALS = 6;
     uint8 public constant MAX_TOKENS_PER_QUIZ = 5;
     uint8 public constant MAX_QUESTIONS = 10;
@@ -38,7 +39,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     // 40 already refunded, 41 winners already finalized, 42 max token limit reached,
     // 43 invalid question count, 44 length mismatch, 45 zero amount,
     // 46 winners not finalized, 47 max participants reached, 48 not quiz admin,
-    // 49 minimum participants not met
+    // 49 minimum participants not met, 50 referral rewards expired
     error CQErr(uint8 code);
 
     struct Quiz {
@@ -109,6 +110,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
     mapping(uint256 => mapping(address => uint256)) private _referrerRewardFromReferee; // quizId => referee => amount
     mapping(uint256 => mapping(address => uint256)) private _refereeRewardByQuiz;  // quizId => referee => amount
     mapping(uint256 => uint256) public referralFundedByQuiz;
+    mapping(uint256 => bool) public referralExpired;
     mapping(uint256 => mapping(address => uint256)) public paidTokenAmount;
     mapping(uint256 => mapping(address => address)) public paidWithToken;
     mapping(uint256 => address[]) private _quizTokens;
@@ -147,6 +149,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
         uint256 refereeAmount
     );
     event ReferralRewardClaimed(address indexed account, address indexed token, uint256 amount, address to);
+    event ReferralRewardsExpired(uint256 indexed quizId, uint256 forfeitedUnits, address indexed executor);
     event Registered(uint256 indexed quizId, address indexed participant, uint256 amount);
     event AdminFeeCharged(uint256 indexed quizId, uint256 feeUnits, uint256 referralHoldbackUnits, uint256 adminNetUnits);
     event WinnersFinalized(uint256 indexed quizId, uint64 winnersAssigned);
@@ -865,6 +868,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
             Quiz storage q = quizzes[quizId];
             if (q.creator == address(0)) revert CQErr(12);
             if (block.timestamp <= q.claimDeadline) revert CQErr(33);
+            if (referralExpired[quizId]) revert CQErr(50);
             _chargeAdminFeeIfNeeded(quizId, q);
 
             uint256 refAmount = _referrerRewardByQuiz[quizId][sender];
@@ -909,6 +913,7 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
             Quiz storage q = quizzes[quizId];
             if (q.creator == address(0)) revert CQErr(12);
             if (block.timestamp <= q.claimDeadline) revert CQErr(33);
+            if (referralExpired[quizId]) revert CQErr(50);
             _chargeAdminFeeIfNeeded(quizId, q);
 
             uint256 refAmount = _referrerRewardByQuiz[quizId][sender];
@@ -948,6 +953,22 @@ contract CryptoQuizzes is Initializable, UUPSUpgradeable, OwnableUpgradeable, Pa
             }
             unchecked { ++i; }
         }
+    }
+
+    function expireReferralRewards(uint256 quizId) external whenNotPaused {
+        Quiz storage q = quizzes[quizId];
+        if (q.creator == address(0)) revert CQErr(12);
+        if (referralExpired[quizId]) revert CQErr(50);
+        uint256 expiry = uint256(q.claimDeadline) + uint256(REFERRAL_EXPIRE_DELAY);
+        if (block.timestamp <= expiry) revert CQErr(33);
+
+        _chargeAdminFeeIfNeeded(quizId, q);
+        uint256 pendingUnits = referralFundedByQuiz[quizId];
+        if (pendingUnits == 0) revert CQErr(35);
+
+        referralFundedByQuiz[quizId] = 0;
+        referralExpired[quizId] = true;
+        emit ReferralRewardsExpired(quizId, pendingUnits, _msgSender());
     }
 
     // -------
